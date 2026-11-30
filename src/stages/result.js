@@ -6,14 +6,15 @@ const rs = { lastX: 0, lastY: 0, down: false, lastTap: 0 };
 
 export const resultStage = {
   id: 'result', name: '완성', result: true, zoom: true, keepView: true,
-  view: { look: [0, 0.3, 0.2], pitch: 50, fitW: 5.6 },
-  layout: { bowl: false, mix: false },
+  title: '완성!',
+  view: { look: [0, 0.3, 0.2], pitch: 36, az: 0.5, fitW: 5.6 },      // 3/4 시점: 측면과 두께가 보이게
+  layout: { bowl: false, mix: false, paper: true },
   hint: () => '돌려서 구경해요',
   meters: () => [], canNext: () => false, nextLabel: '',
   resetFields() {},
   enter(ctx) {
     const d = ctx.state.dough;
-    ctx.engine.setView({ look: [0, 0.3, 0.2], pitch: 50, fitW: fitViewFor(d.body, 1.2) });
+    ctx.engine.setView({ look: [0, 0.3, 0.2], pitch: 36, az: 0.5, fitW: fitViewFor(d.body, 1.0) * 1.05 });
     ctx.world.dough.group.rotation.y = 0; rs.down = false;
     ctx.onResult({ title: d.name || defaultName(d) });
   },

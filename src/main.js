@@ -117,7 +117,7 @@ class Game {
     s.update && s.update(dt, ctx);
     this.world.update(dt, t, d);
     if (!s.intro) {
-      ui.setHint(s.hint(ctx)); ui.setMeters(s.meters(ctx));
+      ui.setHint(s.title || '', s.hint(ctx)); ui.setMeters(s.meters(ctx));
       ui.setNav({ nextLabel: s.nextLabel, nextEnabled: !!s.canNext(ctx), prevVisible: this.state.stageIndex > 1, resetVisible: !s.result && !s.noReset });
     }
   }

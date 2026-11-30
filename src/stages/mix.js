@@ -5,9 +5,11 @@
 import { FLAVORS, setRecipe, setFlavor, VISIBLE_BASE, recalc } from '../state/dough.js';
 import { BOWL_FLOOR, BOWL_INNER_R } from '../render/world.js';
 
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NEED = 16;           // 섞임 100%에 필요한 (가중) 이동 거리
 const MAX_STEP = 0.5;      // 한 이벤트로 인정하는 최대 이동 (순간이동 방지)
 
+const tipY = d => BOWL_FLOOR + 0.16 + 0.24 * Math.min(1, d.mix * 1.2);   // 주걱 끝이 재료(점점 높아지는 반죽) 속에 잠기도록
 const mx = { drag: null, dirMemory: 0, timers: [] };
 
 function clampBowl(p) {
@@ -22,7 +24,8 @@ function pourIn(ctx, ids, gap = 260) {            // 재료가 차례로 쏟아�
 
 export const mixStage = {
   id: 'mix', name: '재료 섞기',
-  view: { look: [0, 0.5, 0.15], pitch: 63, fitW: 4.9 },
+  view: { look: [0, 0.45, 0.15], pitch: 60, fitW: 4.7 },   // 믹싱 볼이 크게
+  title: '재료를 섞어주세요.',
   layout: { bowl: true, mix: true },
 
   resetFields(ctx) {
@@ -68,13 +71,13 @@ export const mixStage = {
     down(ctx, e) {
       const p = ctx.engine.groundAt(ctx.engine.ndc(e), BOWL_FLOOR + 0.6); if (!p) return;
       mx.drag = { prev: clampBowl(p) }; mx.dirMemory = 0;
-      ctx.world.toolTarget.set(mx.drag.prev.x, BOWL_FLOOR + 0.55, mx.drag.prev.z);
+      ctx.world.toolTarget.set(mx.drag.prev.x, tipY(ctx.state.dough), mx.drag.prev.z);
     },
     move(ctx, e) {
       const dr = mx.drag; if (!dr) return;
       const raw = ctx.engine.groundAt(ctx.engine.ndc(e), BOWL_FLOOR + 0.6); if (!raw) return;
       const p = clampBowl(raw), prev = dr.prev, w = ctx.world;
-      w.toolTarget.set(p.x, BOWL_FLOOR + 0.55, p.z);
+      w.toolTarget.set(p.x, tipY(ctx.state.dough), p.z);
       const dx = p.x - prev.x, dz = p.z - prev.z, dist = Math.hypot(dx, dz);
       if (dist < 0.004) return;                                     // 정지 = 진행 없음
       const d = ctx.state.dough; dr.prev = p;
@@ -90,7 +93,8 @@ export const mixStage = {
       const need = NEED * (1 + 0.5 * d.params.firmness) * (1 + d.params.total / 900) * (1.15 - 0.3 * d.params.softness);
       d.mix = Math.min(1, d.mix + gain / need);
       if (d.mix > 0.985) d.mix = 1;
-      w.mixVisual.swirl += dth * 1.4; w.dough.group.rotation.y += dth * 0.5;
+      const mv = w.mixVisual; mv.swirl += dth * 1.4; mv.swirlVel = clamp(mv.swirlVel * 0.7 + dth * 1.4 * 50 * 0.3, -9, 9);   // 빨리 저을수록 재료가 더 빨리 돈다
+      w.dough.group.rotation.y += dth * 0.5;
       if (!d.mixed && d.mix >= 1) { d.mixed = true; ctx.ui.toast('반죽 완성!'); }
     },
     up() { mx.drag = null; },

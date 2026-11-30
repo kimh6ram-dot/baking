@@ -41,9 +41,9 @@ export class Oven {
     add(new THREE.BoxGeometry(0.1, 0.2, TD), rimMat, -TW / 2 + 0.05, OVEN_BOARD_TOP + 0.15, tz); add(new THREE.BoxGeometry(0.1, 0.2, TD), rimMat, TW / 2 - 0.05, OVEN_BOARD_TOP + 0.15, tz);
 
     // 열기 파티클: 트레이 위로 아른아른 올라가는 따뜻한 빛 알갱이
-    const N = 70; this.N = N; this.pos = new Float32Array(N * 3); this.life = new Float32Array(N); this.spd = new Float32Array(N); this.ph = new Float32Array(N);
+    const N = 18; this.N = N; this.pos = new Float32Array(N * 3); this.life = new Float32Array(N); this.spd = new Float32Array(N); this.ph = new Float32Array(N);
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    this.heatMat = new THREE.PointsMaterial({ map: softDotTexture(), color: '#FF9A4A', size: 0.55, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.heatMat = new THREE.PointsMaterial({ map: softDotTexture(), color: '#FF9A4A', size: 0.34, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending });
     this.heat = new THREE.Points(geo, this.heatMat); this.heat.frustumCulled = false; this.heat.renderOrder = 8; g.add(this.heat);
     for (let i = 0; i < N; i++) this.respawn(i, Math.random());
   }
@@ -53,8 +53,8 @@ export class Oven {
   }
   // heat: 0~1 (굽기 진행에 따른 달아오름)
   update(dt, time, heat, active) {
-    const flick = 0.92 + 0.08 * Math.sin(time * 11) * Math.sin(time * 7.3);
-    this.rodMat.color.setRGB(0.55 + 0.45 * heat * flick, 0.19 + 0.38 * heat * flick, 0.07 + 0.1 * heat);
+    const flick = 1;                 // 깜빡임 없음 (과한 불꽃 효과 축소)
+    this.rodMat.color.setRGB(0.5 + 0.32 * heat * flick, 0.2 + 0.22 * heat * flick, 0.09 + 0.05 * heat);
     for (let i = 0; i < this.N; i++) {
       this.life[i] += dt * 0.4;
       if (this.life[i] >= 1) this.respawn(i);
@@ -62,7 +62,7 @@ export class Oven {
       this.pos[i * 3] += Math.sin(time * 1.7 + this.ph[i]) * dt * 0.12;
     }
     this.heat.geometry.attributes.position.needsUpdate = true;
-    const target = active ? 0.16 + 0.22 * heat : 0;
+    const target = active ? 0.04 + 0.07 * heat : 0;
     this.heatMat.opacity += (target - this.heatMat.opacity) * Math.min(1, dt * 3);
   }
 }

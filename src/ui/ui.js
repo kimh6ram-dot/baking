@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 export class UI {
   constructor() {
     this.el = {
-      app: $('app'), prev: $('btn-prev'), step: $('step'), dots: $('dots'), hint: $('hint'), meters: $('meters'),
+      app: $('app'), prev: $('btn-prev'), step: $('step'), dots: $('dots'), title: $('title'), hint: $('hint'), meters: $('meters'),
       toast: $('toast'), panel: $('panel'), reset: $('btn-reset'), next: $('btn-next'), toolSlot: $('tool-slot'),
       intro: $('intro'), start: $('btn-start'), result: $('result'),
     };
@@ -18,7 +18,7 @@ export class UI {
     this.setIf('step', this.el.step, 'textContent', index > total ? name : `${index}/${total} ${name}`);
     [...this.el.dots.children].forEach((d, i) => { d.className = i + 1 < index ? 'done' : (i + 1 === index ? 'cur' : ''); });
   }
-  setHint(t) { this.setIf('hint', this.el.hint, 'textContent', t); }
+  setHint(title, sub) { this.setIf('title', this.el.title, 'textContent', title); this.setIf('hint', this.el.hint, 'textContent', sub); }   // 메인 문구 + 한 줄 보조 설명
   setMeters(list) {
     const key = JSON.stringify(list); if (this.cache.meters === key) return; this.cache.meters = key;
     this.el.meters.innerHTML = list.map(m => `<div class="meter"><div class="m-top"><span>${m.label}</span><b>${m.text}</b></div>${m.value == null ? '' : `<div class="bar"><i style="width:${Math.round(m.value * 100)}%"></i></div>`}</div>`).join('');

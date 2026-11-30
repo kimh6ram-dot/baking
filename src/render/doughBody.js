@@ -35,14 +35,18 @@ function buildTopology(detail = 20) {
 export const TOPO = buildTopology();
 
 export class DoughBody {
+  /*
+   * 안정적인 "제한형(높이장)" 반죽 변형.
+   *  - 정점의 XZ 는 기준 격자 X0 에 고정되고, 변형은 윗면 정점의 **높이(y)** 에만 적용된다 → 삼각형이 뒤집히거나 간선이 늘어날 수 없다.
+   *  - 반죽 면적(옆으로 퍼짐)은 높이 적분 H 의 변화(부피 보존: s²·H = 상수)로 계산한 전체 확대 계수 s 로 표현하며, 상한(도마 안)·하한이 있다.
+   *  - 누르기: 접촉부는 floor 까지만 내려가고, 눌린 부피는 주변 고리 높이의 25% 이내로만 부풀려 보존한다(스파이크 방지).
+   *  - 드래그: 이웃 높이의 볼록결합(풍상 확산)이라 새로운 극값이 생기지 않는다.  - 밀대: 지난 영역만 gMin 까지 낮아진다.
+   *  - 모든 연산은 변위 상한 + 스무딩 + clamp 를 거친다. 탄성 오프셋 E 도 높이 방향만.
+   */
   constructor(P, topo = TOPO) {
-    this.topo = topo;
-    const n = topo.n;
-    this.P = P; this.E = new Float32Array(n * 3); this.Ev = new Float32Array(n * 3);
-    this.Y0 = new Float32Array(n); for (let i = 0; i < n; i++) this.Y0[i] = P[i * 3 + 1];
-    this.A = new Float32Array(n); this.W = new Float32Array(n); this.touched = new Int32Array(n); this.tc = 0;
     this.snaps = {}; this.anim = null; this.eActive = false; this.dirty = true;
     this.stats = { V: 0, foot: 0, avg: 0 };
+    this.setTopology(topo, P);
     this.volumeAreas(true); this.V0 = this.stats.V;
   }
 
@@ -59,16 +63,35 @@ export class DoughBody {
     }
     return (this.stats = { V, foot, avg: foot > 1e-6 ? V / foot : 0 });
   }
-  get thicknessCm() { return this.stats.avg * UNIT_CM; }
+  get thicknessCm() { if (this.statsDirty) { this.volumeAreas(false); this.statsDirty = false; } return this.stats.avg * UNIT_CM; }   // 변형 후 처음 읽을 때만 다시 계산
   measure() { return this.volumeAreas(false); }
+
+  // ── 기준 격자/면적/높이 적분 (확대 계수 계산용) ──
+  computeBase() {
+    const t = this.topo, n = t.n, X = this.X0, I = t.index;
+    this.A0 = new Float32Array(n);
+    for (let k = 0; k < I.length; k += 3) {
+      const a = I[k], b = I[k + 1], c = I[k + 2];
+      const ny = ((X[b * 2 + 1] - X[a * 2 + 1]) * (X[c * 2] - X[a * 2]) - (X[b * 2] - X[a * 2]) * (X[c * 2 + 1] - X[a * 2 + 1])) * 0.5;
+      if (ny > 0) { const q = ny / 3; this.A0[a] += q; this.A0[b] += q; this.A0[c] += q; }
+    }
+    let R = 0; for (let i = 0; i < n; i++) if (t.top[i]) R = Math.max(R, Math.hypot(X[i * 2], X[i * 2 + 1]));
+    this.sMax = Math.min(2.6, 2.2 / Math.max(0.3, R));          // 최대 면적: 도마 밖으로 나가지 않도록
+    this.Href = this.heightIntegral();
+  }
+  heightIntegral() { const P = this.P, top = this.topo.top, A0 = this.A0; let H = 0; for (let i = 0; i < this.topo.n; i++) if (top[i]) H += A0[i] * P[i * 3 + 1]; return H; }
+  // 높이가 줄어든 만큼 면적이 늘어난다 (s²·H = H_ref). 범위를 제한하고, 실제 적용은 step() 에서 부드럽게.
+  updateScale() { this.statsDirty = true; const H = this.heightIntegral(); this.sT = clamp(Math.sqrt(this.Href / Math.max(H, 1e-4)), 0.92, this.sMax); }
+  applyScale() { const P = this.P, X = this.X0, s = this.sCur; for (let i = 0, n = this.topo.n; i < n; i++) { P[i * 3] = X[i * 2] * s; P[i * 3 + 2] = X[i * 2 + 1] * s; } }
 
   // ── 스냅샷 (단계 되돌리기용) ──
   snapshot(key, d) {
-    this.snaps[key] = { topo: this.topo, P: this.P.slice(), V0: this.V0, solids: d ? d.solids.map(copySolid) : null };
+    this.snaps[key] = { topo: this.topo, P: this.P.slice(), X0: this.X0.slice(), sCur: this.sCur, sT: this.sT, Href: this.Href, V0: this.V0, solids: d ? d.solids.map(copySolid) : null };
   }
   restore(key, d) {
     const s = this.snaps[key]; if (!s) return false;
     if (s.topo !== this.topo) this.setTopology(s.topo, s.P.slice()); else this.P.set(s.P);
+    this.X0 = s.X0.slice(); this.sCur = s.sCur; this.sT = s.sT; this.computeBase(); this.Href = s.Href;
     this.V0 = s.V0; this.E.fill(0); this.Ev.fill(0); this.eActive = false; this.dirty = true; this.rimTopo = null;
     if (d && s.solids) d.solids = s.solids.map(copySolid);
     this.measure(); return true;
@@ -78,8 +101,10 @@ export class DoughBody {
     const n = topo.n; this.topo = topo; this.P = P;
     this.E = new Float32Array(n * 3); this.Ev = new Float32Array(n * 3);
     this.Y0 = new Float32Array(n); for (let i = 0; i < n; i++) this.Y0[i] = P[i * 3 + 1];
-    this.A = new Float32Array(n); this.W = new Float32Array(n); this.touched = new Int32Array(n); this.tc = 0; this.tmp = null; this.tx = null;
-    this.rimTopo = null; this.dome = null;
+    this.A = new Float32Array(n); this.W = new Float32Array(n); this.touched = new Int32Array(n); this.tc = 0; this.tmp = null; this.tmp2 = null;
+    this.rimTopo = null; this.dome = null; this.eActive = false;
+    this.X0 = new Float32Array(n * 2); for (let i = 0; i < n; i++) { this.X0[i * 2] = P[i * 3]; this.X0[i * 2 + 1] = P[i * 3 + 2]; }
+    this.sCur = 1; this.sT = 1; this.computeBase();
   }
   // 현재 윗면 높이 (x,z). 반죽 바깥이면 -1
   heightAt(x, z) {
@@ -113,15 +138,6 @@ export class DoughBody {
     for (let i = 0; i < this.topo.n; i++) { const dx = P[i * 3] - cx, dz = P[i * 3 + 2] - cz; if (dx * dx + dz * dz <= zr2) this.touched[tc++] = i; }
     this.tc = tc;
   }
-  // 부피 보존: 부족한 부피만큼 w(가중치) 영역의 윗면 정점 높이를 부풀린다
-  conserve() {
-    const P = this.P, W = this.W, T = this.touched, top = this.topo.top, A = (this.volumeAreas(true), this.A);
-    let S = 0;
-    for (let k = 0; k < this.tc; k++) { const i = T[k]; if (top[i] && W[i] > 0) S += P[i * 3 + 1] * W[i] * A[i]; }
-    if (S < 1e-6) return;
-    const b = clamp((this.V0 - this.stats.V) / S, -0.2, 0.2);   // 부족하면 부풀리고, 남으면 눌러준다
-    for (let k = 0; k < this.tc; k++) { const i = T[k]; if (top[i] && W[i] > 0) P[i * 3 + 1] += P[i * 3 + 1] * b * W[i]; }
-  }
   // 윗면 높이만 이웃 평균으로 살짝 섞어 뾰족함/주름 폭주 방지
   smooth(amount = 0.22) {
     const P = this.P, T = this.touched, top = this.topo.top, { nStart, nList } = this.topo;
@@ -132,104 +148,90 @@ export class DoughBody {
       for (let q = nStart[i]; q < nStart[i + 1]; q++) { const j = nList[q]; if (top[j]) { s += P[j * 3 + 1]; c++; } }
       tmp[k] = c ? P[i * 3 + 1] + (s / c - P[i * 3 + 1]) * amount : P[i * 3 + 1];
     }
-    for (let k = 0; k < this.tc; k++) { const i = T[k]; if (top[i]) P[i * 3 + 1] = tmp[k]; }
-  }
-  // 수평 방향 스무딩: 밀려난 정점이 이웃을 넘어가 접히는 것을 방지
-  smoothXZ(amount = 0.15) {
-    const P = this.P, T = this.touched, { nStart, nList } = this.topo;
-    const tx = this.tx || (this.tx = new Float32Array(T.length * 2));
-    for (let k = 0; k < this.tc; k++) {
-      const i = T[k]; let sx = 0, sz = 0, c = 0;
-      for (let q = nStart[i]; q < nStart[i + 1]; q++) { const j = nList[q]; sx += P[j * 3]; sz += P[j * 3 + 2]; c++; }
-      tx[k * 2] = c ? P[i * 3] + (sx / c - P[i * 3]) * amount : P[i * 3]; tx[k * 2 + 1] = c ? P[i * 3 + 2] + (sz / c - P[i * 3 + 2]) * amount : P[i * 3 + 2];
-    }
-    for (let k = 0; k < this.tc; k++) { const i = T[k]; P[i * 3] = tx[k * 2]; P[i * 3 + 2] = tx[k * 2 + 1]; }
+    for (let k = 0; k < this.tc; k++) { const i = T[k]; if (top[i]) P[i * 3 + 1] = Math.max(0, tmp[k]); }
   }
   clearW() { const W = this.W, T = this.touched; for (let k = 0; k < this.tc; k++) W[T[k]] = 0; }
 
-  // ── 누르기: 닿은 곳은 아래로, 주변은 바깥으로 퍼지고 부피는 유지 ──
+  // ── 누르기: 닿은 곳은 아래로(floor 까지만), 눌린 부피는 주변 고리로 조금씩 밀려 올라간다 ──
   pressAt(cx, cz, o = {}) {
-    const { rf = 0.5, rate = 1.6, dt = 0.016, floor = 0.45, yMin = 0.09, el = 0.3, push = 1.0, soft = 0.5 } = o;
-    const P = this.P, E = this.E, W = this.W, top = this.topo.top, Y0 = this.Y0;
-    const zr = rf * 3.2, k = 1 - Math.exp(-rate * (0.75 + 0.5 * soft) * dt);
+    const { rf = 0.5, rate = 1.6, dt = 0.016, floor = 0.45, yMin = 0.09, el = 0.3, soft = 0.5 } = o;
+    const P = this.P, E = this.E, W = this.W, top = this.topo.top, Y0 = this.Y0, A0 = this.A0;
+    const zr = rf * 3.2, k = 1 - Math.exp(-rate * (0.75 + 0.5 * soft) * Math.min(dt, 0.05));      // 프레임 시간 상한 (탭 지연 시 폭주 방지)
     this.collect(cx, cz, zr);
-    let tot = 0, cnt = 0;
+    let removed = 0;
     for (let q = 0; q < this.tc; q++) {
-      const i = this.touched[q], i3 = i * 3, dx = P[i3] - cx, dz = P[i3 + 2] - cz, d = Math.hypot(dx, dz);
+      const i = this.touched[q], i3 = i * 3, d = Math.hypot(P[i3] - cx, P[i3 + 2] - cz);
       if (top[i] && d < rf) {
         const w = 1 - ss(0, 1, d / rf), lim = Math.max(yMin, Y0[i] * floor), y = P[i3 + 1];
-        if (y > lim) { const dy = (y - lim) * w * k; P[i3 + 1] -= dy; E[i3 + 1] -= dy * el; tot += dy; cnt++; }
+        if (y > lim) { const dy = Math.min((y - lim) * w * k, 0.04); P[i3 + 1] -= dy; E[i3 + 1] -= dy * el; removed += A0[i] * dy; }     // 한 번에 최대 0.04
       }
-      W[i] = ss(0.35 * rf, rf, d) * (1 - ss(rf, zr, d));
+      W[i] = top[i] ? ss(0.35 * rf, rf, d) * (1 - ss(rf, zr, d)) : 0;
     }
-    const mean = cnt ? tot / cnt : 0;
-    if (mean > 0) {
-      for (let q = 0; q < this.tc; q++) {
-        const i = this.touched[q], i3 = i * 3, w = W[i]; if (w <= 0) continue;
-        const dx = P[i3] - cx, dz = P[i3 + 2] - cz, d = Math.hypot(dx, dz) || 1, a = push * mean * w;
-        P[i3] += (dx / d) * a; P[i3 + 2] += (dz / d) * a; E[i3] += (dx / d) * a * el * 0.5; E[i3 + 2] += (dz / d) * a * el * 0.5;
+    if (removed > 0) {
+      let S = 0; for (let q = 0; q < this.tc; q++) { const i = this.touched[q]; if (W[i] > 0) S += A0[i] * W[i]; }
+      if (S > 1e-6) {
+        const b = removed / S;
+        for (let q = 0; q < this.tc; q++) { const i = this.touched[q], w = W[i]; if (w <= 0) continue; const y = P[i * 3 + 1]; P[i * 3 + 1] += Math.min(b * w, 0.25 * Math.max(y, 0.12)); }   // 이웃 높이의 25% 이내만 → 뾰족하게 솟지 않음
       }
-      this.conserve(); this.smooth(0.2); this.smoothXZ(0.12);
+      this.smooth(0.2);
     }
-    this.clearW(); this.eActive = true; this.dirty = true;
-    return mean;
+    this.clearW(); this.updateScale(); this.eActive = true; this.dirty = true;
+    return removed;
   }
 
-  // ── 드래그: 손가락 방향으로 반죽이 끌려가며 늘어남 + 주름 ──
+  // ── 드래그: 손가락 방향으로 반죽이 밀려가며 늘어남. 이웃 높이의 볼록결합(풍상 확산) → 새 극값/스파이크가 생기지 않는다 ──
   dragAt(cx, cz, mx, mz, o = {}) {
     const { rf = 0.5, el = 0.3, phase = 0 } = o;
-    const P = this.P, E = this.E, top = this.topo.top, zr = rf * 1.5;
+    const m = Math.hypot(mx, mz); if (m < 1e-6) return;
+    const P = this.P, E = this.E, top = this.topo.top, { nStart, nList } = this.topo, ux = mx / m, uz = mz / m, zr = rf * 1.5;
     this.collect(cx, cz, zr);
-    for (let q = 0; q < this.tc; q++) {
-      const i = this.touched[q], i3 = i * 3, d = Math.hypot(P[i3] - cx, P[i3 + 2] - cz), w = 1 - ss(0, 1, d / zr);
-      const f = (top[i] ? 0.9 : 0.3) * w;                   // 윗면은 많이, 바닥은 적게 → 전단으로 늘어남
-      P[i3] += mx * f; P[i3 + 2] += mz * f; E[i3] += mx * f * el * 0.5; E[i3 + 2] += mz * f * el * 0.5;
-      if (top[i]) P[i3 + 1] += 0.016 * Math.sin(phase + d * 16) * w * clamp(P[i3 + 1] / 0.25);   // 부드러운 굴곡/주름
-      this.W[i] = ss(0.3 * zr, zr, d) * (1 - ss(zr, zr * 1.6, d));
+    const T = this.touched, tc = this.tc, out = this.tmp2 || (this.tmp2 = new Float32Array(T.length));
+    for (let k = 0; k < tc; k++) {
+      const i = T[k], i3 = i * 3; if (!top[i]) { out[k] = P[i3 + 1]; continue; }
+      const w = 1 - ss(0, 1, Math.hypot(P[i3] - cx, P[i3 + 2] - cz) / zr);
+      let sw = 0, sh = 0, sd = 0;
+      for (let q = nStart[i]; q < nStart[i + 1]; q++) {                    // 진행 방향 "뒤쪽" 이웃에서 높이를 가져온다
+        const j = nList[q]; if (!top[j]) continue; const dx = P[i3] - P[j * 3], dz = P[i3 + 2] - P[j * 3 + 2], dist = Math.hypot(dx, dz) || 1, c = (dx * ux + dz * uz) / dist;
+        if (c > 0.2) { const wj = c * c; sw += wj; sh += wj * P[j * 3 + 1]; sd += wj * dist; }
+      }
+      if (sw > 1e-6) { const a = clamp(m * 0.9 * w / (sd / sw), 0, 0.6), y = P[i3 + 1]; out[k] = y + (sh / sw - y) * a; } else out[k] = P[i3 + 1];
     }
-    this.conserve(); this.smooth(0.12); this.clearW(); this.eActive = true; this.dirty = true;
+    for (let k = 0; k < tc; k++) {
+      const i = T[k], i3 = i * 3; if (!top[i]) continue;
+      const d = Math.hypot(P[i3] - cx, P[i3 + 2] - cz), w = 1 - ss(0, 1, d / zr);
+      const dy = out[k] - P[i3 + 1], y = out[k] + 0.01 * Math.sin(phase + d * 16) * w * clamp(P[i3 + 1] / 0.25);   // 부드러운 굴곡/주름
+      P[i3 + 1] = Math.max(0, y); E[i3 + 1] += dy * el * 0.5;
+    }
+    this.smooth(0.15); this.updateScale(); this.eActive = true; this.dirty = true;
   }
 
-  // ── 밀대: 밀대 선분(길이 2*halfL, 방향 ax,az)이 지나간 영역만 점진적으로 낮아지고 옆으로 퍼짐 ──
+  // ── 밀대: 밀대 선분(길이 2*halfL, 방향 ax,az)이 지나간 영역만 점진적으로 gMin 까지 낮아진다. 면적은 부피 보존식으로 넓어짐 ──
   rollAt(cx, cz, ax, az, step, o = {}) {
-    const { halfL = 1.1, gMin = 0.09, el = 0.12, push = 0.8, soft = 0.5 } = o;
-    const P = this.P, E = this.E, W = this.W, top = this.topo.top, zr = 1.2;
-    const k = 1 - Math.exp(-(1.5 + 0.6 * soft) * step);
-    this.collect(cx, cz, halfL + zr);
-    let tot = 0, cnt = 0, topY = 0;
+    const { halfL = 1.1, gMin = 0.09, el = 0.12, soft = 0.5 } = o;
+    const P = this.P, E = this.E, top = this.topo.top;
+    const k = 1 - Math.exp(-(1.5 + 0.6 * soft) * Math.min(step, 0.15));
+    this.collect(cx, cz, halfL + 0.6);
+    let topY = 0, cnt = 0;
     for (let q = 0; q < this.tc; q++) {
-      const i = this.touched[q], i3 = i * 3, dx = P[i3] - cx, dz = P[i3 + 2] - cz;
-      const u = dx * ax + dz * az, v = -dx * az + dz * ax, au = Math.abs(u), av = Math.abs(v);
-      const ds = Math.hypot(Math.max(au - halfL, 0), av);
-      if (ds > zr) { W[i] = 0; continue; }
-      if (top[i]) {
-        const w = (1 - ss(halfL - 0.3, halfL + 0.1, au)) * (1 - ss(0.12, 0.4, av)), y = P[i3 + 1];
-        if (w > 0.2 && y > topY) topY = y;
-        if (w > 0 && y > gMin) { const dy = (y - gMin) * w * k; P[i3 + 1] -= dy; E[i3 + 1] -= dy * el; tot += dy; cnt++; }
-      }
-      W[i] = ss(0.25, 0.6, ds) * (1 - ss(0.6, zr, ds));
+      const i = this.touched[q], i3 = i * 3; if (!top[i]) continue;
+      const dx = P[i3] - cx, dz = P[i3 + 2] - cz, u = dx * ax + dz * az, v = -dx * az + dz * ax;
+      const w = (1 - ss(halfL - 0.3, halfL + 0.1, Math.abs(u))) * (1 - ss(0.12, 0.4, Math.abs(v))), y = P[i3 + 1];
+      if (w > 0.2 && y > topY) topY = y;
+      if (w > 0 && y > gMin) { const dy = (y - gMin) * w * k; P[i3 + 1] -= dy; E[i3 + 1] -= dy * el; cnt++; }
     }
-    const mean = cnt ? tot / cnt : 0;
-    if (mean > 0) {
-      for (let q = 0; q < this.tc; q++) {
-        const i = this.touched[q], i3 = i * 3, w = W[i]; if (w <= 0) continue;
-        const dx = P[i3] - cx, dz = P[i3 + 2] - cz, u = clamp(dx * ax + dz * az, -halfL, halfL);
-        const nx = P[i3] - (cx + ax * u), nz = P[i3 + 2] - (cz + az * u), d = Math.hypot(nx, nz) || 1, a = push * mean * w;
-        P[i3] += (nx / d) * a; P[i3 + 2] += (nz / d) * a;
-      }
-      this.conserve(); this.smooth(0.25); this.smoothXZ(0.2);
-    }
-    this.clearW(); this.eActive = true; this.dirty = true;
-    return { mean, topY };
+    if (cnt) this.smooth(0.2);
+    this.clearW(); this.updateScale(); this.eActive = true; this.dirty = true;
+    return { mean: 0, topY };
   }
 
-  // ── 프레임 갱신: 탄성 스프링 ──
+  // ── 프레임 갱신: 면적 확대 계수의 부드러운 추종 + 탄성 스프링(높이 방향) ──
   step(dt) {
+    if (Math.abs(this.sCur - this.sT) > 1e-4) { this.sCur += (this.sT - this.sCur) * (1 - Math.exp(-6 * Math.min(dt, 0.05))); this.applyScale(); this.dirty = true; }
     if (this.eActive) {
-      const E = this.E, Ev = this.Ev; let m = 0;
+      const E = this.E, Ev = this.Ev, h = Math.min(dt, 0.033); let m = 0;      // 스프링 적분 시간 상한 (불안정 방지)
       for (let i = 0; i < E.length; i++) {
-        Ev[i] += (-80 * E[i] - 9 * Ev[i]) * dt; E[i] += Ev[i] * dt;
-        if (E[i] > 0.15) E[i] = 0.15; else if (E[i] < -0.15) E[i] = -0.15;
+        Ev[i] += (-80 * E[i] - 9 * Ev[i]) * h; E[i] += Ev[i] * h;
+        if (E[i] > 0.1) E[i] = 0.1; else if (E[i] < -0.1) E[i] = -0.1;
         const a = Math.abs(E[i]) + Math.abs(Ev[i]); if (a > m) m = a;
       }
       if (m < 1e-4) { E.fill(0); Ev.fill(0); this.eActive = false; }
@@ -289,14 +291,14 @@ export class DoughBody {
     const P = this.P, E = this.E, n = this.topo.n, top = this.topo.top;
     const f = d.ferment || 0, bk = d.bake || 0, pot = d.fermentPotential ?? 0;
     const g = f * pot + 0.25 * pot * ss(0.05, 0.5, Math.min(bk, 1.2));
-    const bub = 0.012 * ss(0.1, 0.8, Math.min(bk, 1.3));
+    const bub = 0.014 * ss(0.1, 0.8, Math.min(bk, 1.3));
     if (g > 1e-4 || bub > 0) this.ensureRim();
-    const dome = this.dome, nz = this.nz;
+    const dome = this.dome, nz = this.nz, rise0 = Math.min(0.62, 0.1 + 0.3 * (this.Rin || 1)), capH = 0.9 * (this.Rin || 1);
     for (let i = 0; i < n; i++) {
       const i3 = i * 3; let y = Math.max(0, P[i3 + 1] + E[i3 + 1]);
       if (top[i] && dome) {
         const dm = dome[i];
-        if (g > 1e-4) y = y * (1 + 0.9 * g * dm) + 0.14 * g * dm;
+        if (g > 1e-4) { y = y * (1 + 0.9 * g * dm) + g * rise0 * dm; y = capH * Math.tanh(y / capH); }   // 중심부가 봉긋하게(모양이 클수록 더 두툼), 림은 고정. 높이는 너비의 약 45% 로 부드럽게 제한 → 달걀처럼 솟지 않음
         if (bub > 0) y += bub * nz[i] * dm * Math.min(1, y / 0.1);
         if (y < 0) y = 0;
       }

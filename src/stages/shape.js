@@ -10,7 +10,7 @@ const CLOSE_DIST = 0.4;         // 시작점-끝점이 이 거리 이내면 닫�
 const MIN_FOOT_Y = 0.06;        // 반죽 위로 인정하는 최소 높이
 
 const SIMPLE = ['round', 'heart', 'star', 'free'];   // 간소화: 기본 모양 4가지 (원형·하트·별·자유)
-const st = { free: false, drawing: false, raw: [], applied: false, guide: false };
+const st = { pending: false, poly: null, id: null, free: false, drawing: false, raw: [], applied: false, guide: false };
 
 const inside = (body, x, z) => body.heightAt(x, z) > MIN_FOOT_Y;
 function allInside(body, poly, stride) {
@@ -45,16 +45,17 @@ export const shapeStage = {
   id: 'shape', name: '모양 만들기',
   view: { look: [0, 0.1, 0.2], pitch: 62, fitW: 6.2 },
   layout: { bowl: false, mix: false },
-  hint: () => (st.free && !st.applied) ? '원하는 모양을 그려주세요.' : (st.applied ? '마음에 들면 다음으로 가요' : '모양을 골라요'),
+  title: '원하는 모양을 만들어보세요.',
+  hint: () => st.pending ? '틀을 눌러서 찍어요' : (st.free && !st.applied) ? '원하는 모양을 그려주세요.' : (st.applied ? '마음에 들면 다음으로 가요' : '모양을 골라요'),
   meters: () => [],
-  canNext: () => !(st.free && !st.applied), nextLabel: '굽기 →',
-  resetFields: ctx => { const d = ctx.state.dough; if (d.body) d.body.restore('shape', d); d.shape = 'none'; d.shapeOutline = null; ctx.world.path.clear(); },
+  canNext: () => !st.pending && !(st.free && !st.applied), nextLabel: '굽기 →',
+  resetFields: ctx => { const d = ctx.state.dough; if (d.body) d.body.restore('shape', d); d.shape = 'none'; d.shapeOutline = null; ctx.world.path.clear(); ctx.world.cutterFx.clear(); st.pending = false; },
 
   enter(ctx) {
-    const d = ctx.state.dough; ctx.engine.setView({ look: [0, 0.1, 0.2], pitch: 62, fitW: Math.max(4.4, fitViewFor(d.body, 1.0)) });
+    const d = ctx.state.dough; ctx.engine.setView({ look: [0, 0.1, 0.2], pitch: 62, fitW: Math.max(3.8, fitViewFor(d.body, 1.0)) });
     if (ctx.forward || !d.body.snaps.shape) d.body.snapshot('shape', d);     // 앞으로 진입할 때만 '원본 반죽' 스냅샷을 갱신 (되돌아온 경우 기존 스냅샷 유지)
     const cut = d.shape && d.shape !== 'none';
-    Object.assign(st, { free: d.shape === 'free', drawing: false, raw: [], applied: cut });
+    Object.assign(st, { pending: false, free: d.shape === 'free', drawing: false, raw: [], applied: cut });
     ctx.ui.setPanel(el => {
       const row = document.createElement('div'); row.className = 'ing-grid shapes';
       for (const s of SHAPE_LIST.filter(x => SIMPLE.includes(x.id))) {
@@ -69,7 +70,7 @@ export const shapeStage = {
       el.appendChild(row);
     });
   },
-  exit(ctx) { ctx.world.path.clear(); },
+  exit(ctx) { ctx.world.path.clear(); ctx.world.cutterFx.clear(); st.pending = false; },
   update(dt, ctx) {
     const cur = ctx.state.dough.shape;
     document.querySelectorAll('#panel [data-shape]').forEach(b => b.classList.toggle('has', b.dataset.shape === cur));
@@ -77,13 +78,20 @@ export const shapeStage = {
 
   choose(ctx, id) {
     const d = ctx.state.dough, body = d.body;
+    ctx.world.cutterFx.clear(); st.pending = false;
     body.restore('shape', d); ctx.world.path.clear();            // 항상 밀기가 끝난 원본 반죽에서 다시 시작
     st.applied = false; st.drawing = false; st.raw = [];
     d.shape = id; d.shapeOutline = null;
     if (id === 'free') { st.free = true; return; }
     st.free = false;
-    const poly = fitBasic(body, SHAPE_OUTLINES[id]);
-    this.cut(ctx, poly, id);
+    const poly = fitBasic(body, SHAPE_OUTLINES[id]);                 // 기본 모양: 쿠키 커터가 반죽 위에 나타나고, 터치하면 눌려 찍힌다
+    st.poly = poly; st.id = id; st.pending = true;
+    let maxY = 0; for (let i = 0; i < body.topo.n; i++) if (body.topo.top[i] && body.P[i * 3 + 1] > maxY) maxY = body.P[i * 3 + 1];
+    st.topY = maxY; ctx.world.cutterFx.show(poly, BOARD_TOP + maxY + 1.0);
+  },
+  press(ctx) {                                                         // 틀 누르기 → 닿는 순간 반죽이 잘리고 바깥 반죽이 밀려나며 사라진다
+    if (!st.pending) return;
+    ctx.world.cutterFx.press(st.topY, () => { ctx.world.cutterFx.spawnScrap(st.poly); st.pending = false; this.cut(ctx, st.poly, st.id); ctx.world.path.clear(); });
   },
   cut(ctx, poly, id) {
     const d = ctx.state.dough, body = d.body;
@@ -116,7 +124,7 @@ export const shapeStage = {
   },
   pointer: {
     down(ctx, e) {
-      if (!st.free) return;
+      if (!st.free) { if (st.pending) shapeStage.press(ctx); return; }
       if (st.applied) { const d = ctx.state.dough; d.body.restore('shape', d); st.applied = false; d.shape = 'free'; }   // 다시 그리기: 원본 반죽으로 복귀
       const p = shapeStage.sample(ctx, e); if (!p) return;
       st.drawing = true; st.raw = [p]; shapeStage.showPath(ctx);

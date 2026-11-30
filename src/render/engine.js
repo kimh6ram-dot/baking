@@ -11,7 +11,7 @@ export class Engine {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.outputColorSpace = THREE.SRGBColorSpace;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#E8D5B0');
+    this.scene.background = new THREE.Color('#E9E2D6');
     this.camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
     this.view = { look: [0, 0.4, 0.2], pitch: 60, fitW: 5, sway: 0 };
     this.curPos = new THREE.Vector3(0, 8, 5); this.curLook = new THREE.Vector3();
@@ -42,7 +42,7 @@ export class Engine {
     const pitch = THREE.MathUtils.degToRad(clampN(v.pitch + this.orbitPitch, 18, 84));
     const fitH = v.fitH ?? v.fitW * Math.sin(pitch) + 1.2;
     const dist = Math.max(v.fitW / 2 / Math.tan(hf / 2), fitH / 2 / Math.tan(vf / 2)) * 1.08 / (capture ? 1.4 : this.zoom);
-    const az = v.sway * Math.sin(this.time * 0.45) + this.orbitAz;
+    const az = (v.az || 0) + v.sway * Math.sin(this.time * 0.45) + this.orbitAz;     // v.az: 단계별 기본 방위각(결과의 3/4 시점)
     const look = new THREE.Vector3(...v.look);
     const pos = look.clone().add(new THREE.Vector3(Math.sin(az) * Math.cos(pitch), Math.sin(pitch), Math.cos(az) * Math.cos(pitch)).multiplyScalar(dist));
     return { pos, look };

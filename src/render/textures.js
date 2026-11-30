@@ -13,29 +13,29 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 export function woodTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
   const planks = 4, h = 256 / planks;
-  const tones = ['#C99A62', '#D2A46C', '#C28F58', '#CDA068'];
+  const tones = ['#B89C80', '#C0A488', '#B09478', '#BAA084'];      // 노란기를 줄인 중성 우드톤
   for (let i = 0; i < planks; i++) {
     g.fillStyle = tones[i % tones.length]; g.fillRect(0, i * h, 256, h);
     for (let k = 0; k < 26; k++) {          // 결
-      const y = i * h + rnd(2, h - 2); g.strokeStyle = `rgba(110,70,30,${rnd(0.08, 0.22)})`; g.lineWidth = rnd(0.6, 1.6);
+      const y = i * h + rnd(2, h - 2); g.strokeStyle = `rgba(96,74,54,${rnd(0.07, 0.18)})`; g.lineWidth = rnd(0.6, 1.6);
       g.beginPath(); g.moveTo(0, y);
       for (let x = 0; x <= 256; x += 32) g.lineTo(x, y + Math.sin(x * 0.04 + k) * rnd(0.5, 1.8));
       g.stroke();
     }
-    g.fillStyle = 'rgba(70,40,15,0.55)'; g.fillRect(0, i * h, 256, 1.5); // 판자 틈
+    g.fillStyle = 'rgba(72,56,42,0.45)'; g.fillRect(0, i * h, 256, 1.5); // 판자 틈
   }
   return tex(c, [6, 6]);
 }
 export function tileTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#EAD9B9'; g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = '#D9C49C'; g.lineWidth = 3; g.strokeRect(0, 0, 128, 128);
+  g.fillStyle = '#E9E2D6'; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#D8CFC0'; g.lineWidth = 3; g.strokeRect(0, 0, 128, 128);
   return tex(c, [10, 3]);
 }
 export function boardTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#E8CBA2'; g.fillRect(0, 0, 128, 128);
-  for (let k = 0; k < 18; k++) { g.strokeStyle = `rgba(150,105,60,${rnd(0.08, 0.2)})`; g.lineWidth = rnd(0.5, 1.4); const y = rnd(0, 128); g.beginPath(); g.moveTo(0, y); g.lineTo(128, y + rnd(-3, 3)); g.stroke(); }
+  g.fillStyle = '#F1E7D6'; g.fillRect(0, 0, 128, 128);      // 밝고 자연스러운 베이지 도마
+  for (let k = 0; k < 18; k++) { g.strokeStyle = `rgba(172,148,116,${rnd(0.08, 0.2)})`; g.lineWidth = rnd(0.5, 1.4); const y = rnd(0, 128); g.beginPath(); g.moveTo(0, y); g.lineTo(128, y + rnd(-3, 3)); g.stroke(); }
   return tex(c, [1, 1]);
 }
 // 반죽 표면 질감 (은은한 알갱이)
@@ -80,4 +80,12 @@ export function crustTexture() {
         if (s === 2) { g.lineWidth = 0.9; g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(pa + 1) * len / 4, py + Math.sin(pa + 1) * len / 4); g.stroke(); } } });
   }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;   // 색 데이터이므로 colorSpace 지정 안 함(선형)
+}
+
+// 베이킹 유산지: 밝은 크림색 + 은은한 구김
+export function parchmentTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#F6F0E4'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 14; i++) { g.strokeStyle = `rgba(150,130,100,${rnd(0.02, 0.045)})`; g.lineWidth = rnd(0.6, 1.4); g.beginPath(); g.moveTo(rnd(0, 128), rnd(0, 128)); g.lineTo(rnd(0, 128), rnd(0, 128)); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }

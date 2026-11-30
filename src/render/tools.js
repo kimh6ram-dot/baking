@@ -11,7 +11,7 @@ export function createSpatula() {
   head.position.y = 0.3;
   [handle, head].forEach(m => { m.castShadow = true; inner.add(m); });
   inner.rotation.x = 0.55; // 사용자 쪽으로 기울임
-  g.add(inner); g.visible = false;
+  g.add(inner); g.visible = false; g.scale.setScalar(1.5);   // 주걱 1.5배
   return g;
 }
 

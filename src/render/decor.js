@@ -13,8 +13,24 @@ export const PENS = {
   matchaPen: { name: '말차 펜', color: '#8DB85C' },
 };
 export const PEN_R = 0.045;
-export const SPRINKLE_COLORS = ['#FF6FA3', '#FFFFFF', '#FFD84D', '#6EC6FF', '#7AD67A', '#B48CFF'];
+export const SPRINKLE_COLORS = ['#F2A1BC', '#FFFFFF', '#F6DC8B', '#9CCCEB', '#A6D8A0', '#C3A9E8'];   // 채도를 낮춘 파스텔
 export const MAX_SPRINKLE = 5000, MAX_SUGAR = 12000;
+
+// 경로를 일정 거리(h) 간격으로 재샘플 (끝점 포함)
+function resamplePath(pts, h) {
+  const out = [pts[0].clone()]; let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    let a = pts[i - 1], seg = a.distanceTo(pts[i]);
+    while (acc + seg >= h) { const t = (h - acc) / seg; const p = a.clone().lerp(pts[i], t); out.push(p); a = p; seg = a.distanceTo(pts[i]); acc = 0; }
+    acc += seg;
+  }
+  const last = pts[pts.length - 1]; if (out[out.length - 1].distanceTo(last) > h * 0.3) out.push(last.clone());
+  return out;
+}
+function smoothPath(p, iters) {            // 끝점은 고정, 3점 가중 평균 (표면에서 거의 벗어나지 않는 약한 스무딩)
+  for (let k = 0; k < iters; k++) { const q = p.map(v => v.clone()); for (let i = 1; i < p.length - 1; i++) q[i].copy(p[i - 1]).add(p[i + 1]).addScaledVector(p[i], 2).multiplyScalar(0.25); p = q; }
+  return p;
+}
 
 let uid = 1;
 export const newDecorId = () => uid++;
@@ -43,8 +59,8 @@ function strawberryGeo() {
   parts.forEach(p => { p.deleteAttribute('uv'); });
   return mergeGeometries(parts);
 }
-function chipGeo() {
-  const g = new THREE.LatheGeometry([[0, 0], [0.075, 0], [0.07, 0.025], [0.04, 0.075], [0, 0.1]].map(p => new THREE.Vector2(p[0], p[1])), 8); g.computeVertexNormals(); return g;
+function chipGeo() {   // 실제 초코칩: 평평한 바닥 + 뾰족하게 올라가는 물방울 모양, 7각 면
+  const g = new THREE.LatheGeometry([[0, 0], [0.07, 0], [0.066, 0.02], [0.042, 0.06], [0.014, 0.096], [0, 0.108]].map(p => new THREE.Vector2(p[0], p[1])), 7); g.computeVertexNormals(); return g;
 }
 function almondGeo() {
   const g = new THREE.SphereGeometry(1, 14, 10); const p = g.attributes.position;
@@ -56,9 +72,9 @@ function almondGeo() {
 }
 
 const TOPPING = {
-  strawberry: { geo: strawberryGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), lift: 0.11, tilt: [1.0, 1.35], scale: [0.7, 0.9] },
-  chip: { geo: chipGeo(), mat: new THREE.MeshStandardMaterial({ color: '#3B2316', roughness: 0.35 }), lift: -0.012, tilt: [0, 0.25], scale: [0.9, 1.2] },
-  almond: { geo: almondGeo(), mat: new THREE.MeshStandardMaterial({ color: '#C99B62', roughness: 0.85 }), lift: 0.022, tilt: [0, 0.15], scale: [0.9, 1.25] },
+  strawberry: { geo: strawberryGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), lift: 0.11, tilt: [1.0, 1.35], scale: [0.8, 1.0] },
+  chip: { geo: chipGeo(), mat: new THREE.MeshStandardMaterial({ color: '#3B2316', roughness: 0.4, flatShading: true }), lift: -0.01, tilt: [0, 0.3], scale: [1.1, 1.4] },
+  almond: { geo: almondGeo(), mat: new THREE.MeshStandardMaterial({ color: '#C99B62', roughness: 0.85 }), lift: 0.022, tilt: [0, 0.15], scale: [1.5, 1.8] },
 };
 export const TOPPING_KEYS = Object.keys(TOPPING);
 export const rand = (a, b) => a + Math.random() * (b - a);
@@ -70,12 +86,30 @@ export class DecorLayer {
   constructor(dm) {
     this.dm = dm; this.group = new THREE.Group(); dm.group.add(this.group);
     this.map = new Map(); this.penMats = {};
-    this.sprMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.011, 0.05, 2, 6), new THREE.MeshStandardMaterial({ roughness: 0.5 }), MAX_SPRINKLE);
+    this.sprMesh = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.009, 0.042, 2, 6), new THREE.MeshStandardMaterial({ roughness: 0.6 }), MAX_SPRINKLE);
     this.sugMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 5, 4), new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 1 }), MAX_SUGAR);
     for (const m of [this.sprMesh, this.sugMesh]) { m.count = 0; m.frustumCulled = false; m.castShadow = false; this.group.add(m); }
     this.sprMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPRINKLE * 3), 3);
     this.dustSig = '';
+    this.bag = this.makeBag();
   }
+  // 초콜릿 펜을 쓸 때 포인터(접촉점)를 따라다니는 작은 3D 짤주머니: 끝이 접촉점, 위로 갈수록 넓어지는 주머니
+  makeBag() {
+    const g = new THREE.Group(); g.visible = false;
+    const pouchMat = new THREE.MeshStandardMaterial({ color: '#F6F3EC', roughness: 0.55 }), tipMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4 });
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.016, 0.26, 14), pouchMat); cone.position.y = 0.13;
+    const pouch = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), pouchMat); pouch.scale.set(0.13, 0.17, 0.09); pouch.position.y = 0.34;
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.016, 0.1, 12), tipMat); nozzle.position.y = 0.05;   // 펜 색이 비치는 노즐
+    g.add(cone, pouch, nozzle); g.scale.setScalar(1.5); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); this.group.add(g);
+    return { g, pouchMat, tipMat, target: new THREE.Vector3(), qt: new THREE.Quaternion(), shown: false };
+  }
+  showBag(p, n, color) {
+    const b = this.bag; b.tipMat.color.set(color); b.target.copy(p).addScaledVector(n, PEN_R * 0.5);
+    const axis = _v.copy(n).multiplyScalar(0.75).add(new THREE.Vector3(0, 0.2, 0.75)).normalize();     // 위쪽 + 카메라(앞) 쪽으로 기울어진 주머니
+    b.qt.setFromUnitVectors(UP, axis); if (!b.shown) { b.g.position.copy(b.target); b.g.quaternion.copy(b.qt); b.shown = true; b.g.visible = true; }
+  }
+  hideBag() { this.bag.shown = false; this.bag.g.visible = false; }
+  update(dt) { const b = this.bag; if (b.shown) { b.g.position.lerp(b.target, 1 - Math.exp(-30 * dt)); b.g.quaternion.slerp(b.qt, 1 - Math.exp(-14 * dt)); } }
 
   // 레이캐스트 히트 → 표면 삼각형 바인딩
   bindHit(hit) {
@@ -101,9 +135,10 @@ export class DecorLayer {
     for (const b of e.pts) { const s = this.surface(b); const p = s.p.clone().addScaledVector(s.n, r * 0.5); if (!pts.length || pts[pts.length - 1].distanceTo(p) > 1e-4) pts.push(p); }
     const cap = p => { const m = new THREE.Mesh(this.capGeo || (this.capGeo = new THREE.SphereGeometry(1, 10, 8)), mat); m.position.copy(p); m.scale.setScalar(r * 1.04); m.castShadow = true; g.add(m); };
     if (pts.length === 1) { cap(pts[0]); return g; }
-    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(1500, Math.max(8, pts.length * 3)), r, 8, false), mat); tube.castShadow = true; g.add(tube);
-    cap(pts[0]); cap(pts[pts.length - 1]);
+    const sm = smoothPath(resamplePath(pts, 0.045), 2); if (sm.length < 2) { cap(pts[0]); return g; }      // 일정 간격 재샘플 + 스무딩
+    const curve = new THREE.CatmullRomCurve3(sm, false, 'centripetal'), len = curve.getLength();
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(1500, Math.max(8, Math.round(len / 0.025))), r, 12, false), mat); tube.castShadow = true; g.add(tube);   // 일정한 굵기의 부드러운 입체 곡선
+    cap(sm[0]); cap(sm[sm.length - 1]);                                                                       // 시작/끝점을 둥글게
     return g;
   }
   buildItem(e) {
@@ -137,7 +172,7 @@ export class DecorLayer {
         if (e.type === 'sprinkle') {
           if (ns >= MAX_SPRINKLE) continue;
           _q2.setFromEuler(_e.set(Math.PI / 2, it.yaw, 0, 'YXZ')); _q.multiply(_q2);
-          _v.copy(s.p).addScaledVector(s.n, 0.011); _s.set(1, 1, 1); _m.compose(_v, _q, _s); this.sprMesh.setMatrixAt(ns, _m);
+          _v.copy(s.p).addScaledVector(s.n, 0.009); _s.set(1, 1, 1); _m.compose(_v, _q, _s); this.sprMesh.setMatrixAt(ns, _m);
           col.set(SPRINKLE_COLORS[it.ci % SPRINKLE_COLORS.length]); this.sprMesh.setColorAt(ns, col); ns++;
         } else {
           if (ng >= MAX_SUGAR) continue;

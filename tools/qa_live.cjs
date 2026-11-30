@@ -14,7 +14,7 @@ const URL = process.argv[2] || 'https://kimh6ram-dot.github.io/baking/';
   await p.click('#btn-start'); await p.waitForTimeout(1200); await p.click('[data-flavor="matcha"]');
   await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await next();                 // 1 재료 섞기
   await p.evaluate(() => { __game.state.dough.knead = 1; }); await next();                                              // 2 반죽하기
-  await p.click('[data-shape="heart"]'); await p.waitForTimeout(700); await next();                                     // 3 모양 만들기
+  await p.click('[data-shape="heart"]'); await p.waitForTimeout(900); { const c = await (await p.$('#gl')).boundingBox(); await p.mouse.click(c.x + c.width / 2, c.y + c.height / 2); } await p.waitForTimeout(2200); await next();   // 커터 터치 → 찍힘                                     // 3 모양 만들기
   await p.waitForFunction(() => __game.state.dough.bake >= 0.4, null, { timeout: 30000 }); await next();               // 4 굽기 (자동 시작)
   await p.click('[data-tool="choco"]'); const c = await p.evaluate(() => { const cm = __game.engine.camera, v = cm.position.clone().set(0, 0.2, 0).project(cm), r = __game.engine.canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; });
   await p.mouse.move(c.x - 30, c.y); await p.mouse.down(); await p.mouse.move(c.x + 30, c.y + 8, { steps: 8 }); await p.mouse.up(); await next();   // 5 꾸미기

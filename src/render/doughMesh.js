@@ -27,10 +27,12 @@ const CRUST_APPLY = `#include <map_fragment>
 if (uBake > 0.0) {
   vec3 cm = texture2D(uCrust, vMapUv * 1.3).rgb;
   float k = uBake;
-  float dark = 0.38 * uFlavor.x * cm.r * smoothstep(0.12, 0.7, k) + 0.6 * uFlavor.y * cm.g * smoothstep(0.35, 0.95, k) + 0.16 * uFlavor.z * cm.b * smoothstep(0.2, 1.0, k);
+  float dark = 0.3 * uFlavor.x * cm.r * smoothstep(0.12, 0.7, k) + 0.38 * uFlavor.y * cm.g * smoothstep(0.55, 1.15, k) + 0.16 * uFlavor.z * cm.b * smoothstep(0.2, 1.0, k);
   diffuseColor.rgb *= 1.0 - clamp(dark, 0.0, 0.8);
 }`;
 
+// 맛별 구움색(가장자리/표면에 입혀지는 색). 기본 반죽색은 유지한 채 이쪽으로 점진적으로 변한다
+const FLAVOR_CRUST = { plain: [0.80, 0.50, 0.22], choco: [0.20, 0.12, 0.07], matcha: [0.33, 0.34, 0.14], berry: [0.66, 0.38, 0.27] };
 // 맛별 굽기 질감 가중치 [기공, 갈라짐, 얼룩]
 const FLAVOR_TEX = { plain: [1, 1, 1], choco: [0.9, 1.6, 0.8], matcha: [1.6, 0.8, 0.9], berry: [0.9, 0.8, 1.9] };
 
@@ -55,7 +57,7 @@ export class DoughMesh {
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
     this.group.add(this.mesh);
     this.solidMeshes = []; this.solidGroup = new THREE.Group(); this.group.add(this.solidGroup);
-    this.dims = { R: 1, H: 1 }; this.matMap = {};
+    this.dims = { R: 1, H: 1 }; this.matMap = {}; this.mixedT = 0; this.bounce = 0;
   }
 
   makeGeo(topo) {
@@ -78,9 +80,10 @@ export class DoughMesh {
   computeDims(d, time) {
     const p = d.params, soft = p.softness, firm = p.firmness;
     const R0 = 0.4 + 0.66 * Math.sqrt(clamp(p.volume / 600));
-    const R = R0 * lerp(0.92, 1.15, soft);                          // 수분↑ → 넓게 퍼짐
+    let R = R0 * lerp(0.92, 1.15, soft);                          // 수분↑ → 넓게 퍼짐
     let H = R0 * lerp(1.0, 0.5, soft) * (0.92 + 0.2 * firm);        // 수분↑ 낮고 질척, 강력분↑ 높고 단단
     H *= 1 + 0.025 * soft * Math.sin(time * 3);
+    const b = this.bounce || 0; R *= 1 + 0.09 * b; H *= 1 - 0.14 * b;   // 완성 시 '뭉쳐지는' 바운스
     return { R, H };
   }
   paramFill(out, d, time, appear, loose, rotY = 0) {
@@ -98,7 +101,7 @@ export class DoughMesh {
   // 믹싱이 끝난 반죽의 정점을 확정 → 이후 정점 단위 영구 변형
   freeze(d) {
     if (d.body) return d.body;
-    const out = new Float32Array(TOPO.U.length), rot = this.group.rotation.y;
+    const out = new Float32Array(TOPO.U.length), rot = this.group.rotation.y; this.bounce = 0;
     this.paramFill(out, d, 0, 1, 0, rot);
     this.group.rotation.y = 0;
     const body = new DoughBody(out), { R, H } = this.dims, c = Math.cos(rot), s = Math.sin(rot);
@@ -119,6 +122,7 @@ export class DoughMesh {
       this.mesh.visible = true;
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
     } else {
+      this.mixedT = d.mixed ? this.mixedT + dt : 0; this.bounce = d.mixed ? Math.exp(-4.5 * this.mixedT) * Math.cos(15 * this.mixedT) : 0;
       const appear = ss(0.12, 0.85, d.mix);
       this.mesh.visible = appear > 0.01 && p.volume > 0;
       this.paramFill(this.arr, d, time, appear, 1 - ss(0.2, 1, d.mix));
@@ -132,18 +136,17 @@ export class DoughMesh {
   // 정점 색: 재료 기본색에서 출발해 굽기 정도에 따라 갈변. 윗면·가장자리가 먼저/더 진하게 익고 바닥은 덜 익는다.
   // 갈변 목표색은 재료색에 따라 달라진다 (밀가루 반죽=황금갈색, 말차/코코아=자기 색을 어둡게 유지).
   updateColors(d, body) {
-    const base = d.params.color, b = d.bake || 0, col = this.col, n = this.topo.n;
-    if (!body || b <= 0.001) { for (let i = 0; i < n; i++) { col[i * 3] = base[0]; col[i * 3 + 1] = base[1]; col[i * 3 + 2] = base[2]; } this.geo.attributes.color.needsUpdate = true; return; }
-    const tinted = clamp(Math.hypot(base[0] - 0.95, base[1] - 0.91, base[2] - 0.82) / 0.5);
-    const gold = [0.80, 0.50, 0.22], crust = [0, 1, 2].map(k => gold[k] * (1 - tinted) + base[k] * 0.5 * tinted);
-    const char = [0, 1, 2].map(k => base[k] * 0.12 + [0.04, 0.03, 0.025][k]);
-    body.ensureRim(); const dist = body.rimDist, nz = body.nz, top = this.topo.top, A = this.arr;
+    const base = d.params.color, b = d.bake || 0, col = this.col, n = this.topo.n, A = this.arr;
+    const ao = i => (body ? 0.8 + 0.2 * ss(0, 0.1, A[i * 3 + 1]) : 1);                 // 바닥/옆면 아래쪽은 살짝 어둡게 (접촉 음영)
+    if (!body || b <= 0.001) { for (let i = 0; i < n; i++) { const a = ao(i); col[i * 3] = base[0] * a; col[i * 3 + 1] = base[1] * a; col[i * 3 + 2] = base[2] * a; } this.geo.attributes.color.needsUpdate = true; return; }
+    const crust = FLAVOR_CRUST[d.flavor] || FLAVOR_CRUST.plain, char = [0, 1, 2].map(k => base[k] * 0.12 + [0.04, 0.03, 0.025][k]);
+    body.ensureRim(); const dist = body.rimDist, nz = body.nz, top = this.topo.top;
     let yMax = 1e-3; for (let i = 0; i < n; i++) if (top[i] && A[i * 3 + 1] > yMax) yMax = A[i * 3 + 1];
     for (let i = 0; i < n; i++) {
-      let bi;
-      if (top[i]) bi = b * (0.78 + 0.28 * (A[i * 3 + 1] / yMax) + 0.3 * Math.exp(-dist[i] / 0.3) + 0.14 * nz[i]); else bi = b * 0.45;
-      const s1 = ss(0, 0.9, bi) * 0.92, s2 = ss(1.0, 1.5, bi);
-      for (let k = 0; k < 3; k++) { let c = base[k] + (crust[k] - base[k]) * s1; c += (char[k] - c) * s2; col[i * 3 + k] = c; }
+      // 가장자리(림 거리)와 높은 곳이 먼저/더 진하게 구워지고, 중앙 낮은 곳과 바닥은 덜 구워진다 → 맛의 기본색(분홍/초록/갈색)이 일부 남는다
+      const bi = top[i] ? b * (0.5 + 0.25 * (A[i * 3 + 1] / yMax) + 0.6 * Math.exp(-dist[i] / 0.32) + 0.14 * nz[i]) : b * 0.4;
+      const s1 = ss(0, 0.9, bi) * 0.92, s2 = ss(1.0, 1.5, bi), a = ao(i);
+      for (let k = 0; k < 3; k++) { let c = base[k] + (crust[k] - base[k]) * s1; c += (char[k] - c) * s2; col[i * 3 + k] = c * a; }
     }
     this.geo.attributes.color.needsUpdate = true;
   }

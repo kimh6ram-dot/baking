@@ -9,7 +9,7 @@ const TOOLS = [
   { id: 'strawberryPen', kind: 'pen', pen: 'strawberryPen' }, { id: 'matchaPen', kind: 'pen', pen: 'matchaPen' },
   { id: 'strawberry', kind: 'item', label: '딸기', icon: '🍓', gap: 0.5 }, { id: 'chip', kind: 'item', label: '초코칩', icon: 'sw:#3B2316', gap: 0.26 },
   { id: 'almond', kind: 'item', label: '아몬드', icon: '🥜', gap: 0.26 },
-  { id: 'sprinkle', kind: 'dust', label: '스프링클', icon: '🌈', n: 12 },
+  { id: 'sprinkle', kind: 'dust', label: '스프링클', icon: '🌈', n: 6 },
 ];
 const byId = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 const dc = { startLen: 0, sel: 'choco', down: false, stroke: null, lastNdc: null, dust: null, lastItemP: null, lastP: null, undoBtn: null, capWarned: false };
@@ -29,13 +29,13 @@ export const fitViewFor = (body, extra = 0.7) => Math.min(7, Math.max(3.4, footp
 function endGesture(ctx) {
   const d = ctx.state.dough;
   if (dc.dust && dc.dust.items.length === 0) { const i = d.decor.indexOf(dc.dust); if (i >= 0) d.decor.splice(i, 1); }
-  dc.stroke = null; dc.dust = null; dc.lastNdc = null; dc.lastItemP = null; dc.lastP = null; dc.down = false;
+  dc.stroke = null; dc.dust = null; dc.lastNdc = null; dc.lastItemP = null; dc.lastP = null; dc.down = false; ctx.world.decor.hideBag();
 }
 
 // ── 펜: 표면 접촉점을 일정 간격으로 수집 (빠르게 움직여도 NDC 를 촘촘히 보간해 끊기지 않게) ──
 function penPoint(ctx, hit) {
   const layer = ctx.world.decor, d = ctx.state.dough, tool = byId[dc.sel];
-  const bind = layer.bindHit(hit), p = layer.surface(bind, _p).p;
+  const bind = layer.bindHit(hit), sf = layer.surface(bind, _p), p = sf.p; layer.showBag(p, sf.n, penColor(tool));      // 짤주머니가 접촉점을 따라 움직임
   if (!dc.stroke) {
     const e = { id: newDecorId(), kind: 'stroke', color: penColor(tool), r: PEN_R, pts: [bind], ver: 0 };
     d.decor.push(e); dc.stroke = e; dc.lastP = p.clone(); return;
@@ -48,7 +48,7 @@ function penSegment(ctx, ndc) {
   for (let s = 1; s <= n; s++) {
     v.lerpVectors(from, ndc, s / n);
     const hit = hitAt(ctx, v);
-    if (hit) penPoint(ctx, hit); else dc.stroke = null;        // 빵 밖으로 나가면 선을 끊고, 다시 들어오면 새 선
+    if (hit) penPoint(ctx, hit); else { dc.stroke = null; ctx.world.decor.hideBag(); }        // 빵 밖으로 나가면 선을 끊고, 다시 들어오면 새 선
   }
   dc.lastNdc = ndc.clone();
 }
@@ -61,6 +61,13 @@ function placeItem(ctx, ndc, tool, spacing) {
   if (spacing && dc.lastItemP && dc.lastItemP.distanceTo(s.p) < spacing) return false;
   dc.lastItemP = s.p.clone();
   d.decor.push({ id: newDecorId(), kind: 'item', type: tool.id, bind, ...randomItem(tool.id), ver: 0 });
+  if (tool.id === 'chip') {                                        // 초코칩은 한 번에 작은 무리로 (자연스러운 분포)
+    for (const [ox, oy] of [[0.03, 0.014], [-0.022, 0.03]]) {
+      const h2 = hitAt(ctx, new THREE.Vector2(ndc.x + ox, ndc.y + oy)); if (!h2) continue;
+      const b2 = layer.bindHit(h2), s2 = layer.surface(b2); if (s2.n.y < 0.3) continue;
+      d.decor.push({ id: newDecorId(), kind: 'item', type: 'chip', bind: b2, ...randomItem('chip'), ver: 0 });
+    }
+  }
   return true;
 }
 
@@ -84,9 +91,9 @@ function dustStroke(ctx, ndc, tool) {
 }
 
 export const decorateStage = {
-  id: 'decorate', name: '꾸미기', zoom: true,
+  id: 'decorate', name: '꾸미기', zoom: true, title: '마음대로 꾸며보세요.',
   view: { look: [0, 0.2, 0.2], pitch: 60, fitW: 6.2 },
-  layout: { bowl: false, mix: false },
+  layout: { bowl: false, mix: false, paper: true },
   hint: () => { const t = byId[dc.sel]; return t.kind === 'pen' ? '빵 위에 그림을 그려요' : t.kind === 'item' ? '빵을 눌러서 올려요' : '문질러서 뿌려요'; },
   meters: () => [],
   noReset: true,                                                      // 되돌리기/초기화가 있으므로 '다시하기' 버튼은 숨김

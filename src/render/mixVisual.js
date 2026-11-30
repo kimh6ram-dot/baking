@@ -19,7 +19,7 @@ const PART_GEO = new THREE.BoxGeometry(1, 1, 1);
 export class MixVisual {
   constructor() {
     this.group = new THREE.Group();
-    this.mounds = {}; this.puddles = {}; this.disp = {}; this.particles = []; this.swirl = 0;
+    this.mounds = {}; this.puddles = {}; this.disp = {}; this.particles = []; this.swirl = 0; this.swirlVel = 0;
     this.partMats = {};
     this.stream = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), new THREE.MeshLambertMaterial({ color: '#fff', transparent: true, opacity: 0.85 }));
     this.stream.visible = false; this.group.add(this.stream); this.streamT = 0; this.streamPos = [0, 0];
@@ -28,7 +28,7 @@ export class MixVisual {
     for (const k in this.mounds) this.group.remove(this.mounds[k]);
     for (const k in this.puddles) this.group.remove(this.puddles[k]);
     for (const p of this.particles) this.group.remove(p.mesh);
-    this.mounds = {}; this.puddles = {}; this.disp = {}; this.particles = []; this.swirl = 0; this.stream.visible = false;
+    this.mounds = {}; this.puddles = {}; this.disp = {}; this.particles = []; this.swirl = 0; this.swirlVel = 0; this.stream.visible = false;
   }
   slot(order, sep) {
     if (order === 0) return [0, 0];
@@ -54,8 +54,8 @@ export class MixVisual {
     }
   }
   update(d, dt, time, dough) {
-    this.swirl += 0; // swirl 은 섞기 입력에서 갱신
-    const g = ss(0.12, 0.85, d.mix), sep = 1 - g, vis = 1 - g;
+    this.swirl += this.swirlVel * dt; this.swirlVel *= Math.exp(-2.2 * dt);        // 손을 떼어도 재료가 관성으로 잠시 더 돈다
+    const g = ss(0.12, 0.85, d.mix), sep = 1 - g, vis = 1 - g, bl = Math.pow(ss(0, 0.9, d.mix), 0.8);   // bl: 섞일수록 재료 색이 반죽 색으로 수렴 (경계가 사라짐)
     const dc = d.params.color;
     for (const store of [this.mounds, this.puddles]) for (const id in store) if (!d.ingredients[id]) { this.group.remove(store[id]); delete store[id]; delete this.disp[id]; }   // 맛 변경으로 빠진 재료 정리
     for (const id in d.ingredients) {
@@ -63,18 +63,18 @@ export class MixVisual {
       this.disp[id] = (this.disp[id] ?? 0) + (e.amount - (this.disp[id] ?? 0)) * (1 - Math.exp(-5 * dt));
       const a = this.disp[id];
       if (s.kind === 'solid') continue;
-      const own = hexToRgb(s.color), col = new THREE.Color(own[0], own[1], own[2]).lerp(new THREE.Color(dc[0], dc[1], dc[2]), g * 0.7);
+      const own = hexToRgb(s.color), col = new THREE.Color(own[0], own[1], own[2]).lerp(new THREE.Color(dc[0], dc[1], dc[2]), bl);
       const [x, z] = this.slot(e.order, sep);
       if (s.kind === 'powder') {
         let m = this.mounds[id];
         if (!m) { m = this.mounds[id] = new THREE.Mesh(MOUND_GEO, new THREE.MeshLambertMaterial({ color: s.color })); m.castShadow = true; m.receiveShadow = true; this.group.add(m); }
         const rm = Math.min(0.8, 0.12 + 0.5 * Math.sqrt(a / 150)), k = Math.max(0.001, vis);
-        m.scale.set(rm * k, rm * 0.5 * k, rm * k); m.position.set(x, 0, z); m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
+        m.scale.set(rm * k * (1 + 0.6 * bl), rm * 0.5 * k * (1 - 0.5 * bl), rm * k * (1 + 0.6 * bl)); m.position.set(x, 0, z);   // 퍼지며 납작해져 하나의 덩어리로 m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
       } else {
         let m = this.puddles[id];
         if (!m) { m = this.puddles[id] = new THREE.Mesh(PUDDLE_GEO, new THREE.MeshLambertMaterial({ color: s.color, transparent: id === 'water', opacity: id === 'water' ? 0.6 : 1 })); m.receiveShadow = true; this.group.add(m); }
         const rl = Math.min(0.95, 0.22 + 0.7 * Math.sqrt(a / 150)), k = Math.max(0.001, vis);
-        m.scale.set(rl * k, 0.07, rl * k); m.position.set(x, 0.035 + 0.012 * e.order, z); m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
+        m.scale.set(rl * k * (1 + 0.4 * bl), 0.07 * (1 - 0.5 * bl), rl * k * (1 + 0.4 * bl)); m.position.set(x, 0.035 + 0.012 * e.order, z); m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
       }
     }
     // 낙하 입자
