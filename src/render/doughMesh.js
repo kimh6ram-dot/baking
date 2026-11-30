@@ -1,0 +1,172 @@
+// 반죽 메시.
+//  - 섞기 단계(믹싱 볼 안): 재료 비율·섞임에서 매 프레임 계산되는 파라미터 모드
+//  - 치대기 이후: freeze() 로 정점 좌표를 확정해 DoughBody(영구 정점 변형)로 전환. 이후 모든 형태는 정점 배열이 보존한다.
+//  - 초콜릿 칩 등 고체 재료와 토핑은 반죽 표면 삼각형에 바인딩되어 변형을 따라 이동한다.
+import * as THREE from 'three';
+import { doughTexture, crustTexture } from './textures.js';
+import { BY_ID } from '../data/ingredients.js';
+import { DoughBody, TOPO } from './doughBody.js';
+
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+
+const SOLID_GEO = {
+  butter: new THREE.BoxGeometry(1, 1, 1),
+  cheese: new THREE.BoxGeometry(1, 1, 1),
+  choco: new THREE.DodecahedronGeometry(0.5, 0),
+  raisin: new THREE.IcosahedronGeometry(0.5, 0),
+};
+
+// 굽기 질감 셰이더 조각 (MeshLambertMaterial 확장)
+const CRUST_DECL = `#include <common>
+uniform float uBake;
+uniform sampler2D uCrust;`;
+const CRUST_APPLY = `#include <map_fragment>
+if (uBake > 0.0) {
+  vec3 cm = texture2D(uCrust, vMapUv * 1.3).rgb;
+  float k = uBake;
+  float dark = 0.38 * cm.r * smoothstep(0.12, 0.7, k) + 0.6 * cm.g * smoothstep(0.35, 0.95, k) + 0.16 * cm.b * smoothstep(0.2, 1.0, k);
+  diffuseColor.rgb *= 1.0 - clamp(dark, 0.0, 0.8);
+}`;
+
+export class DoughMesh {
+  constructor() {
+    this.group = new THREE.Group();
+    this.topo = TOPO; this.geo = this.makeGeo(TOPO); this.arr = this.geo.attributes.position.array; this.col = this.geo.attributes.color.array;
+    const n = TOPO.n; this.noise = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = TOPO.U[i * 3], y = TOPO.U[i * 3 + 1], z = TOPO.U[i * 3 + 2];
+      this.noise[i] = Math.sin(x * 3.1 + y * 2.3) * 0.5 + Math.sin(z * 4.7 + x * 1.9) * 0.35 + (Math.random() * 2 - 1) * 0.15;
+    }
+    this.mat = new THREE.MeshLambertMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true });
+    // 굽기 질감: 기공(R)·작은 갈라짐(G)·노릇한 얼룩(B) 마스크를 굽기 정도(uBake)에 따라 점진적으로 드러낸다
+    this.uBake = { value: 0 }; this.uCrust = { value: crustTexture() };
+    this.mat.onBeforeCompile = sh => {
+      sh.uniforms.uBake = this.uBake; sh.uniforms.uCrust = this.uCrust;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', CRUST_DECL)
+        .replace('#include <map_fragment>', CRUST_APPLY);
+    };
+    this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
+    this.group.add(this.mesh);
+    this.solidMeshes = []; this.solidGroup = new THREE.Group(); this.group.add(this.solidGroup);
+    this.dims = { R: 1, H: 1 }; this.matMap = {};
+  }
+
+  makeGeo(topo) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(topo.U ? new Float32Array(topo.U) : new Float32Array(topo.n * 3), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(topo.uv, 2));
+    geo.setIndex(new THREE.BufferAttribute(topo.index, 1));
+    geo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(topo.n * 3).fill(1), 3)); geo.attributes.color.setUsage(THREE.DynamicDrawUsage);
+    return geo;
+  }
+  // 모양 컷으로 정점/삼각형 구성이 바뀌면 지오메트리를 새로 만든다
+  syncTopology(topo) {
+    if (topo === this.topo) return;
+    const old = this.geo; this.topo = topo; this.geo = this.makeGeo(topo); this.arr = this.geo.attributes.position.array; this.col = this.geo.attributes.color.array;
+    this.mesh.geometry = this.geo; old.dispose();
+  }
+
+  // 파라미터 기반 반죽 크기 (섞기 단계용)
+  computeDims(d, time) {
+    const p = d.params, soft = p.softness, firm = p.firmness;
+    const R0 = 0.4 + 0.66 * Math.sqrt(clamp(p.volume / 600));
+    const R = R0 * lerp(0.92, 1.15, soft);                          // 수분↑ → 넓게 퍼짐
+    let H = R0 * lerp(1.0, 0.5, soft) * (0.92 + 0.2 * firm);        // 수분↑ 낮고 질척, 강력분↑ 높고 단단
+    H *= 1 + 0.025 * soft * Math.sin(time * 3);
+    return { R, H };
+  }
+  paramFill(out, d, time, appear, loose, rotY = 0) {
+    let { R, H } = this.computeDims(d, time);
+    R *= lerp(0.55, 1, appear); H *= lerp(0.3, 1, appear);
+    this.dims = { R, H };
+    const amp = 0.16 * loose + 0.012 + 0.03 * d.params.softness * (1 - loose);
+    const U = TOPO.U, c = Math.cos(rotY), s = Math.sin(rotY);
+    for (let i = 0; i < TOPO.n; i++) {
+      const w = 1 + this.noise[i] * amp, x = U[i * 3] * R * w, z = U[i * 3 + 2] * R * w, y = U[i * 3 + 1];
+      out[i * 3] = x * c + z * s; out[i * 3 + 2] = -x * s + z * c; out[i * 3 + 1] = y > 0 ? y * H * w : 0;
+    }
+  }
+
+  // 믹싱이 끝난 반죽의 정점을 확정 → 이후 정점 단위 영구 변형
+  freeze(d) {
+    if (d.body) return d.body;
+    const out = new Float32Array(TOPO.U.length), rot = this.group.rotation.y;
+    this.paramFill(out, d, 0, 1, 0, rot);
+    this.group.rotation.y = 0;
+    const body = new DoughBody(out), { R, H } = this.dims, c = Math.cos(rot), s = Math.sin(rot);
+    for (const sd of d.solids) {                                      // 고체 재료를 표면 삼각형에 바인딩
+      const hx = sd.home[0] * R, hz = sd.home[2] * R, x = hx * c + hz * s, z = -hx * s + hz * c, y = sd.home[1] * H;
+      const b = body.bindPoint(x, z); if (!b) continue;
+      const P = body.P, ys = b.w[0] * P[b.a * 3 + 1] + b.w[1] * P[b.b * 3 + 1] + b.w[2] * P[b.c * 3 + 1];
+      sd.bind = { a: b.a, b: b.b, c: b.c, w: b.w, f: ys > 1e-4 ? clamp(1 - y / ys, 0, 0.85) : 0 };
+    }
+    d.body = body; return body;
+  }
+
+  update(d, dt, time) {
+    const p = d.params, body = d.body;
+    this.syncTopology(body ? body.topo : TOPO);
+    if (body) {
+      body.step(dt); body.render(this.arr, d);
+      this.mesh.visible = true;
+      this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
+    } else {
+      const appear = ss(0.12, 0.85, d.mix);
+      this.mesh.visible = appear > 0.01 && p.volume > 0;
+      this.paramFill(this.arr, d, time, appear, 1 - ss(0.2, 1, d.mix));
+      this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
+    }
+    this.updateColors(d, body); this.uBake.value = d.bake || 0;
+    this.syncSolids(d);
+  }
+
+  // 정점 색: 재료 기본색에서 출발해 굽기 정도에 따라 갈변. 윗면·가장자리가 먼저/더 진하게 익고 바닥은 덜 익는다.
+  // 갈변 목표색은 재료색에 따라 달라진다 (밀가루 반죽=황금갈색, 말차/코코아=자기 색을 어둡게 유지).
+  updateColors(d, body) {
+    const base = d.params.color, b = d.bake || 0, col = this.col, n = this.topo.n;
+    if (!body || b <= 0.001) { for (let i = 0; i < n; i++) { col[i * 3] = base[0]; col[i * 3 + 1] = base[1]; col[i * 3 + 2] = base[2]; } this.geo.attributes.color.needsUpdate = true; return; }
+    const tinted = clamp(Math.hypot(base[0] - 0.95, base[1] - 0.91, base[2] - 0.82) / 0.5);
+    const gold = [0.80, 0.50, 0.22], crust = [0, 1, 2].map(k => gold[k] * (1 - tinted) + base[k] * 0.5 * tinted);
+    const char = [0, 1, 2].map(k => base[k] * 0.12 + [0.04, 0.03, 0.025][k]);
+    body.ensureRim(); const dist = body.rimDist, nz = body.nz, top = this.topo.top, A = this.arr;
+    let yMax = 1e-3; for (let i = 0; i < n; i++) if (top[i] && A[i * 3 + 1] > yMax) yMax = A[i * 3 + 1];
+    for (let i = 0; i < n; i++) {
+      let bi;
+      if (top[i]) bi = b * (0.78 + 0.28 * (A[i * 3 + 1] / yMax) + 0.3 * Math.exp(-dist[i] / 0.3) + 0.14 * nz[i]); else bi = b * 0.45;
+      const s1 = ss(0, 0.9, bi) * 0.92, s2 = ss(1.0, 1.5, bi);
+      for (let k = 0; k < 3; k++) { let c = base[k] + (crust[k] - base[k]) * s1; c += (char[k] - c) * s2; col[i * 3 + k] = c; }
+    }
+    this.geo.attributes.color.needsUpdate = true;
+  }
+
+  syncSolids(d) {
+    if (this.solidMeshes.some((m, i) => m.userData.s !== d.solids[i])) { while (this.solidMeshes.length) this.solidGroup.remove(this.solidMeshes.pop()); }   // 목록이 교체/삭제되면 다시 만든다
+    while (this.solidMeshes.length < d.solids.length) {
+      const s = d.solids[this.solidMeshes.length], spec = BY_ID[s.type];
+      let m = this.matMap[s.type]; if (!m) m = this.matMap[s.type] = new THREE.MeshLambertMaterial({ color: spec.color });
+      const mesh = new THREE.Mesh(SOLID_GEO[s.type], m); mesh.castShadow = true;
+      mesh.userData.s = s; mesh.rotation.set(s.rot[0], s.rot[1], s.rot[2]); this.solidGroup.add(mesh); this.solidMeshes.push(mesh);
+    }
+    while (this.solidMeshes.length > d.solids.length) this.solidGroup.remove(this.solidMeshes.pop());
+    const now = performance.now() / 1000, e = ss(0.2, 0.9, d.mix), A = this.arr, { R, H } = this.dims;
+    for (let i = 0; i < d.solids.length; i++) {
+      const s = d.solids[i], mesh = this.solidMeshes[i], spec = BY_ID[s.type].solid, sz = spec.size;
+      let k = 1;
+      if (s.type === 'butter') k = 1 - spec.melt * ss(0.3, 1, d.mix);
+      if (d.body && s.bind) {                                       // 변형된 표면을 따라 이동
+        const b = s.bind, w = b.w, a = b.a * 3, bb = b.b * 3, c = b.c * 3;
+        const x = w[0] * A[a] + w[1] * A[bb] + w[2] * A[c], y = w[0] * A[a + 1] + w[1] * A[bb + 1] + w[2] * A[c + 1], z = w[0] * A[a + 2] + w[1] * A[bb + 2] + w[2] * A[c + 2];
+        mesh.position.set(x, y * (1 - b.f) + sz[1] * 0.1, z);
+      } else {                                                      // 섞기 중: 볼 바닥 → 반죽 안으로 모임
+        const age = now - s.born, drop = 3.2 * Math.pow(Math.max(0, 1 - age / 0.55), 2);
+        const hx = s.home[0] * R, hy = s.home[1] * H, hz = s.home[2] * R;
+        mesh.position.set(lerp(s.scatter[0] * 0.95, hx, e), lerp(0.1, hy, e) + drop * (1 - e), lerp(s.scatter[1] * 0.95, hz, e));
+      }
+      mesh.scale.set(sz[0] * k, sz[1] * k, sz[2] * k);
+    }
+  }
+}

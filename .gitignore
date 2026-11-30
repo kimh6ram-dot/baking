@@ -1,0 +1,7 @@
+node_modules/
+dist/
+screenshot/
+.DS_Store
+Thumbs.db
+reference mov.mp4
+*.mp4

@@ -1,0 +1,27 @@
+'use strict';
+const path = require('path'); const ROOT = path.join(__dirname, '..');
+const pw = require(path.join(ROOT, '..', '..', '260624', 'build', 'node_modules', 'playwright-core'));
+const shot = (p, n) => p.screenshot({ path: path.join(ROOT, 'screenshot', n + '.png') });
+(async () => {
+  const b = await pw.chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1.5 })).newPage();
+  p.on('pageerror', e => console.log('PAGEERR', e.message)); p.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', m.text()); });
+  await p.goto('http://localhost:4173/'); await p.waitForTimeout(500); await p.click('#btn-start');
+  for (const id of ['flour','flour','flour','milk','milk','cocoa','cocoa','choco','raisin','butter']) await p.click(`.ing[data-id="${id}"]`);
+  await p.evaluate(() => { __game.state.dough.mix = 1; __game.state.dough.mixed = true; });
+  await p.waitForTimeout(600); await shot(p, 'f1_mixed_choco');
+  const v = await (await p.$('#gl')).boundingBox(), cx = v.x + v.width / 2, cy = v.y + v.height / 2;
+  const scrub = async (n) => { await p.mouse.move(cx - 60, cy); await p.mouse.down(); for (let i = 0; i < n; i++) await p.mouse.move(cx + (i % 2 ? 60 : -60), cy + (i % 5) * 6, { steps: 4 }); await p.mouse.up(); };
+  const next = async () => { await p.click('#btn-next'); await p.waitForTimeout(900); };
+  await next(); await scrub(40); await shot(p, 'f2_knead'); await next();
+  await scrub(60); await p.waitForTimeout(300); await shot(p, 'f3_roll'); await next();
+  await p.click('.ing[data-shape="star"]'); await p.waitForTimeout(700); await shot(p, 'f4_shape'); await next();
+  await p.waitForFunction(() => __game.state.dough.ferment >= 1, null, { timeout: 8000 }); await shot(p, 'f5_ferment'); await next();
+  await p.waitForFunction(() => __game.state.dough.bake >= 0.9, null, { timeout: 12000 }); await shot(p, 'f6_bake'); await next();
+  await p.click('.ing[data-top="strawberry"]'); await p.mouse.click(cx, cy); await p.mouse.click(cx + 40, cy + 10);
+  await p.click('.ing[data-top="pen"]'); await p.mouse.move(cx - 50, cy - 30); await p.mouse.down(); await p.mouse.move(cx + 50, cy + 30, { steps: 15 }); await p.mouse.up();
+  await p.waitForTimeout(300); await shot(p, 'f7_decorate'); await next();
+  await p.waitForTimeout(500); await shot(p, 'f8_result');
+  console.log(await p.evaluate(() => ({ stage: __game.state.stageIndex, t: document.getElementById('res-title').textContent, s: document.getElementById('res-score').textContent })));
+  await b.close();
+})();

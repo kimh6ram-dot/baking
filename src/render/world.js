@@ -1,0 +1,93 @@
+// 3D 주방 월드: 나무 작업대, 벽, 도마, 유리 믹싱 볼, 반죽, 도구.
+import * as THREE from 'three';
+import { woodTexture, tileTexture, boardTexture } from './textures.js';
+import { DoughMesh } from './doughMesh.js';
+import { MixVisual } from './mixVisual.js';
+import { createSpatula, createRollingPin } from './tools.js';
+import { PathDots } from './pathDots.js';
+import { Oven } from './oven.js';
+import { DecorLayer } from './decor.js';
+
+export const BOARD_TOP = 0.12;
+export const BOWL_FLOOR = BOARD_TOP + 0.12;   // 볼 내부 바닥 월드 y
+export const BOWL_INNER_R = 1.62;             // 믹싱 가능 반경
+
+const clampHeat = b => Math.min(1, (b || 0) / 1.0);
+const mat = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
+
+export class World {
+  constructor(engine) {
+    this.engine = engine; const scene = engine.scene;
+    // 조명: 따뜻한 반구광 + 방향광(그림자)
+    this.hemi = new THREE.HemisphereLight(0xfff3dc, 0xb89468, 1.05); scene.add(this.hemi);
+    const sun = this.sun = new THREE.DirectionalLight(0xfff0d2, 1.25);
+    sun.position.set(4, 10, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 }); sun.shadow.bias = -0.0008;
+    scene.add(sun);
+    this.ovenLight = new THREE.PointLight(0xff9a4a, 0, 20); this.ovenLight.position.set(0, 2.2, 0.5); scene.add(this.ovenLight);
+
+    // 작업대 + 뒷벽
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(44, 40), new THREE.MeshLambertMaterial({ map: woodTexture() }));
+    table.rotation.x = -Math.PI / 2; table.receiveShadow = true; scene.add(table);
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(44, 12), new THREE.MeshLambertMaterial({ map: tileTexture(), side: THREE.DoubleSide }));
+    wall.position.set(0, 6, -9); scene.add(wall);
+    this.addProps(scene);
+
+    // 도마 (+ 굽기용 트레이)
+    const bt = boardTexture();
+    this.board = new THREE.Mesh(new THREE.BoxGeometry(5.0, BOARD_TOP, 4.2), new THREE.MeshLambertMaterial({ map: bt }));
+    this.board.position.set(0, BOARD_TOP / 2, 0.2); this.board.receiveShadow = true; this.board.castShadow = true; scene.add(this.board);
+    this.oven = new Oven(); this.tray = this.oven.group; scene.add(this.oven.group);   // tray.visible = 오븐(트레이 포함) 표시
+    this.bg = new THREE.Color('#E8D5B0'); this.bgTarget = new THREE.Color('#E8D5B0');
+
+    // 유리 믹싱 볼
+    this.bowl = this.makeBowl(); this.bowl.position.y = BOWL_FLOOR; scene.add(this.bowl);
+    this.bowlX = 0; this.bowlOn = true;
+
+    // 반죽 & 섞기 비주얼
+    this.dough = new DoughMesh(); scene.add(this.dough.group);
+    this.decor = new DecorLayer(this.dough);                         // 꾸미기(펜/토핑/가루)는 반죽의 자식 → 함께 이동·회전
+    this.mixVisual = new MixVisual(); this.mixVisual.group.position.y = BOWL_FLOOR; scene.add(this.mixVisual.group);
+    this.mixMode = true; this.doughY = BOWL_FLOOR + 0.01;
+
+    // 도구
+    this.spatula = createSpatula(); this.rollingPin = createRollingPin(); scene.add(this.spatula, this.rollingPin);
+    this.toolTarget = new THREE.Vector3(); this.toolYaw = 0; this.toolYawTarget = 0;
+    this.ovenOn = false;
+    this.path = new PathDots(scene);
+  }
+  addProps(scene) {
+    const canister = (x, z, h, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, h, 20), mat(c)); m.position.set(x, h / 2, z); m.castShadow = true; scene.add(m);
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.74, 0.14, 20), mat('#C89B66')); lid.position.set(x, h + 0.07, z); scene.add(lid); };
+    canister(-3.6, -3.2, 1.7, '#F0E3C8'); canister(-2.2, -3.8, 1.2, '#E4CDA2'); canister(3.5, -3.4, 1.5, '#EFD9B4');
+    const towel = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 1.1), mat('#D9806A')); towel.position.set(3.2, 0.05, -1.2); towel.rotation.y = 0.4; scene.add(towel);
+  }
+  makeBowl() {
+    const pts = [[0, -0.12], [0.95, -0.12], [1.35, 0.05], [1.75, 0.55], [2.05, 1.25], [2.12, 1.6], [2.04, 1.62], [1.96, 1.3], [1.68, 0.72], [1.32, 0.22], [0.92, 0.04], [0, 0]].map(p => new THREE.Vector2(p[0], p[1]));
+    const glass = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), new THREE.MeshLambertMaterial({ color: '#CFE6E2', transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+    glass.renderOrder = 5;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.045, 8, 48), mat('#E8F4F1', { transparent: true, opacity: 0.7 }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = 1.61; rim.renderOrder = 5;
+    const g = new THREE.Group(); g.add(glass, rim); return g;
+  }
+  // 단계별 월드 배치
+  setLayout({ bowl, mix, tray }) { this.bowlOn = bowl; this.mixMode = mix; this.tray.visible = !!tray; this.board.visible = !tray; }
+  setOven(on) { this.ovenOn = on; }
+  update(dt, time, d) {
+    const k = 1 - Math.exp(-6 * dt);
+    this.bowlX += ((this.bowlOn ? 0 : -9) - this.bowlX) * k; this.bowl.position.x = this.bowlX; this.bowl.visible = this.bowlX > -8.5;
+    const ty = this.mixMode ? BOWL_FLOOR + 0.01 : (this.tray.visible ? BOARD_TOP + 0.1 : BOARD_TOP);
+    this.doughY += (ty - this.doughY) * k; this.dough.group.position.y = this.doughY;
+    this.dough.update(d, dt, time); this.decor.sync(d.decor); this.path.update(dt);
+    this.mixVisual.group.visible = this.mixMode; this.mixVisual.update(d, dt, time);
+    this.ovenLight.intensity += ((this.ovenOn ? 3.2 : 0.9) - this.ovenLight.intensity) * k;
+    // 오븐 안에서는 주방 조명을 낮추고 따뜻한 주황빛 위주로, 배경도 어둡게
+    const inOven = this.tray.visible;
+    this.hemi.intensity += ((inOven ? 0.45 : 1.05) - this.hemi.intensity) * k; this.sun.intensity += ((inOven ? 0.35 : 1.25) - this.sun.intensity) * k;
+    this.bgTarget.set(inOven ? '#2A140A' : '#E8D5B0'); this.bg.lerp(this.bgTarget, k); this.engine.scene.background.copy(this.bg);
+    this.oven.update(dt, time, clampHeat(d.bake), this.ovenOn);
+    // 도구가 목표 위치로 부드럽게 이동
+    for (const t of [this.spatula, this.rollingPin]) if (t.visible) { t.position.lerp(this.toolTarget, 1 - Math.exp(-18 * dt)); }
+    this.toolYaw += (this.toolYawTarget - this.toolYaw) * (1 - Math.exp(-10 * dt)); this.rollingPin.rotation.y = this.toolYaw;
+  }
+}
