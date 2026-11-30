@@ -21,19 +21,14 @@ export function composeResultImage(engine, info) {
   for (const [x, y, r, a] of [[160, 260, 420, 0.35], [940, 1080, 520, 0.22], [220, 1720, 380, 0.25]]) { const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, `rgba(255,250,235,${a})`); rg.addColorStop(1, 'rgba(255,250,235,0)'); g.fillStyle = rg; g.fillRect(0, 0, IMG_W, IMG_H); }
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   // 브랜드 (작게)
-  g.fillStyle = '#9A5A2A'; g.font = `800 34px ${FONT}`; g.save(); if ('letterSpacing' in g) g.letterSpacing = '8px'; g.fillText('CCOJIK PLAY', IMG_W / 2, 118); g.restore();
+  g.fillStyle = '#9A5A2A'; g.font = `800 34px ${FONT}`; g.save(); if ('letterSpacing' in g) g.letterSpacing = '8px'; g.fillText('CCOJIK PLAY', IMG_W / 2, 150); g.restore();
   // 3D 렌더 (중앙, 둥근 사진 프레임)
-  const S = 960, X = (IMG_W - S) / 2, Y = 190, photo = engine.renderSquare(1080);
+  const S = 960, X = (IMG_W - S) / 2, Y = 250, photo = engine.renderSquare(1080);
   g.save(); g.shadowColor = 'rgba(90,40,10,0.35)'; g.shadowBlur = 50; g.shadowOffsetY = 24; roundRect(g, X, Y, S, S, 64); g.fillStyle = '#FFF8EC'; g.fill(); g.restore();
   g.save(); roundRect(g, X + 14, Y + 14, S - 28, S - 28, 52); g.clip(); g.drawImage(photo, X + 14, Y + 14, S - 28, S - 28); g.restore();
-  // 이름 / 점수 / 코멘트
-  g.fillStyle = '#4A2F18'; const ns = fitText(g, info.title, 940, 92); g.font = `800 ${ns}px ${FONT}`; g.fillText(info.title, IMG_W / 2, 1405);
-  g.fillStyle = '#C2561B'; g.font = `900 210px ${FONT}`; const sw = g.measureText(String(info.score)).width; g.font = `800 70px ${FONT}`; const uw = g.measureText('점').width;
-  const total = sw + 14 + uw, sx = IMG_W / 2 - total / 2;
-  g.textAlign = 'left'; g.font = `900 210px ${FONT}`; g.fillText(String(info.score), sx, 1620); g.font = `800 70px ${FONT}`; g.fillText('점', sx + sw + 14, 1620);
-  g.textAlign = 'center'; g.fillStyle = '#4A2F18'; g.font = `800 44px ${FONT}`; g.fillText(`${info.grade} 등급  ·  ${info.bakeLabel}`, IMG_W / 2, 1696);
-  g.fillStyle = '#7A4F2B'; g.font = `600 36px ${FONT}`; wrap(g, info.comment, 880).slice(0, 3).forEach((l, i) => g.fillText(l, IMG_W / 2, 1762 + i * 50));
-  g.fillStyle = 'rgba(120,70,30,0.7)'; g.font = `700 28px ${FONT}`; g.fillText('@ccojik.dh', IMG_W / 2, 1886);
+  // 빵 이름 (크게)
+  g.fillStyle = '#4A2F18'; const ns = fitText(g, info.title, 920, 120); g.font = `800 ${ns}px ${FONT}`; g.fillText(info.title, IMG_W / 2, 1530);
+  g.fillStyle = 'rgba(120,70,30,0.7)'; g.font = `700 28px ${FONT}`; g.fillText('@ccojik.dh', IMG_W / 2, 1850);
   return c;
 }
 
@@ -47,6 +42,6 @@ export async function buildResultFile(engine, info) {
 // 파일 공유 지원 여부 (Web Share Level 2)
 export function canShareFile(file) { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] })); } catch (_) { return false; } }
 export async function shareFile(file, info) {
-  try { await navigator.share({ files: [file], title: info.title, text: `${info.title} · ${info.score}점 🍞 #CCOJIKPLAY` }); return 'shared'; }
+  try { await navigator.share({ files: [file], title: info.title, text: `${info.title} 🍞 #CCOJIKPLAY` }); return 'shared'; }
   catch (e) { return e && e.name === 'AbortError' ? 'cancel' : 'fail'; }
 }

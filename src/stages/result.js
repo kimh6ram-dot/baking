@@ -1,24 +1,27 @@
-// 결과: 같은 3D 모델(재료·모양·굽기·꾸미기 유지)을 나무 작업대 위에서 돌려보고, 점수/이름/코멘트와 저장·공유를 제공한다.
-import { scoreResult } from '../core/score.js';
+// 결과: 완성된 빵을 3D 로 감상(드래그 회전·핀치 확대, 더블탭으로 시점 초기화) + 이름 입력 + 저장/공유/다시 만들기만 제공한다.
+import { defaultName } from '../core/naming.js';
 import { fitViewFor } from './decorate.js';
 
-const rs = { lastX: 0, lastY: 0, down: false };
+const rs = { lastX: 0, lastY: 0, down: false, lastTap: 0 };
 
 export const resultStage = {
   id: 'result', name: '완성', result: true, zoom: true, keepView: true,
   view: { look: [0, 0.3, 0.2], pitch: 50, fitW: 5.6 },
   layout: { bowl: false, mix: false },
-  hint: () => '드래그해서 돌려보고, 두 손가락으로 확대·축소해요',
+  hint: () => '돌려서 구경해요',
   meters: () => [], canNext: () => false, nextLabel: '',
   resetFields() {},
   enter(ctx) {
     const d = ctx.state.dough;
-    ctx.engine.setView({ look: [0, 0.3, 0.2], pitch: 50, fitW: fitViewFor(d.body, 1.6) });
+    ctx.engine.setView({ look: [0, 0.3, 0.2], pitch: 50, fitW: fitViewFor(d.body, 1.2) });
     ctx.world.dough.group.rotation.y = 0; rs.down = false;
-    ctx.onResult(scoreResult(d));
+    ctx.onResult({ title: d.name || defaultName(d) });
   },
   pointer: {
-    down(ctx, e) { rs.down = true; rs.lastX = e.clientX; rs.lastY = e.clientY; },
+    down(ctx, e) {
+      const now = performance.now(); if (now - rs.lastTap < 300) ctx.engine.resetOrbit();      // 더블탭: 처음 시점으로
+      rs.lastTap = now; rs.down = true; rs.lastX = e.clientX; rs.lastY = e.clientY;
+    },
     move(ctx, e) {                       // 커스텀 궤도 회전: 좌우=회전, 상하=기울기 (범위 제한은 엔진에서)
       if (!rs.down) return; const dx = e.clientX - rs.lastX, dy = e.clientY - rs.lastY; rs.lastX = e.clientX; rs.lastY = e.clientY;
       ctx.engine.orbitBy(-dx * 0.011, dy * 0.3);

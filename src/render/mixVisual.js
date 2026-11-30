@@ -37,7 +37,7 @@ export class MixVisual {
   }
   // 재료를 넣을 때 호출: 분말은 입자, 액체는 줄기, 고체는 DoughMesh 쪽에서 낙하
   spawnAdd(id, d) {
-    const s = BY_ID[id], e = d.ingredients[id]; if (!e) return;
+    const s = BY_ID[id], e = d.ingredients[id]; if (!e || s.hidden) return;
     const sep = 1 - ss(0.12, 0.85, d.mix), [sx, sz] = this.slot(e.order, sep);
     if (s.kind === 'powder') {
       let m = this.partMats[id]; if (!m) m = this.partMats[id] = new THREE.MeshLambertMaterial({ color: s.color });
@@ -57,8 +57,9 @@ export class MixVisual {
     this.swirl += 0; // swirl 은 섞기 입력에서 갱신
     const g = ss(0.12, 0.85, d.mix), sep = 1 - g, vis = 1 - g;
     const dc = d.params.color;
+    for (const store of [this.mounds, this.puddles]) for (const id in store) if (!d.ingredients[id]) { this.group.remove(store[id]); delete store[id]; delete this.disp[id]; }   // 맛 변경으로 빠진 재료 정리
     for (const id in d.ingredients) {
-      const s = BY_ID[id], e = d.ingredients[id];
+      const s = BY_ID[id], e = d.ingredients[id]; if (s.hidden) continue;
       this.disp[id] = (this.disp[id] ?? 0) + (e.amount - (this.disp[id] ?? 0)) * (1 - Math.exp(-5 * dt));
       const a = this.disp[id];
       if (s.kind === 'solid') continue;

@@ -7,6 +7,8 @@ const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 
 
 export function createDough() {
   return {
+    name: '',          // 플레이어가 직접 지은 빵 이름 (비어 있으면 기본 이름)
+    flavor: 'plain',   // 플레인 | 초코 | 말차 | 딸기 (한 가지만)
     ingredients: {},   // id -> { count, amount, order }
     solids: [],        // { type, home:[x,y,z](단위구 좌표), scatter:[x,z], rot, born }
     params: { color: [0.95, 0.91, 0.82], softness: 0.4, firmness: 0.5, hydration: 0, volume: 0, total: 0, flourRatio: 0 },
@@ -90,4 +92,31 @@ export function addIngredient(d, id) {
   d.mixed = false;
   recalc(d);
   return { ok: true };
+}
+
+// ── 간소화: 기본 재료(밀가루·우유·계란·버터)는 적절한 양으로 자동 제공, 설탕·이스트는 내부에서 자동 처리, 플레이어는 '맛'만 고른다 ──
+export const FLAVORS = {
+  plain: { name: '플레인', icon: '🍞', ing: null },
+  choco: { name: '초코', icon: '🍫', ing: 'cocoa', taps: 3 },
+  matcha: { name: '말차', icon: '🍵', ing: 'matcha', taps: 3 },
+  berry: { name: '딸기', icon: '🍓', ing: 'berry', taps: 3 },
+};
+const BASE_RECIPE = [['flour', 3], ['milk', 1], ['egg', 1], ['butter', 1], ['sugar', 1], ['yeast', 2]];
+export const VISIBLE_BASE = ['flour', 'milk', 'egg', 'butter'];
+
+export function setRecipe(d, flavor = d.flavor || 'plain') {
+  d.ingredients = {}; d.solids = []; d.flavor = flavor; d.mix = 0; d.mixed = false;
+  for (const [id, n] of BASE_RECIPE) for (let i = 0; i < n; i++) addIngredient(d, id);
+  const f = FLAVORS[flavor]; if (f.ing) for (let i = 0; i < f.taps; i++) addIngredient(d, f.ing);
+  d.mix = 0; recalc(d);
+}
+// 맛 변경: 이전 맛 재료를 빼고 새 맛 재료를 넣는다 (섞임이 조금 풀려 다시 섞어야 함)
+export function setFlavor(d, flavor) {
+  if (flavor === d.flavor) return false;
+  for (const f of Object.values(FLAVORS)) if (f.ing) delete d.ingredients[f.ing];
+  let k = 0; for (const id in d.ingredients) d.ingredients[id].order = k++;       // 슬롯 순서 재정렬
+  d.flavor = flavor; const f = FLAVORS[flavor];
+  if (f.ing) for (let i = 0; i < f.taps; i++) addIngredient(d, f.ing);
+  if (d.mix > 0.7) d.mix = 0.7; d.mixed = false; recalc(d);
+  return true;
 }

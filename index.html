@@ -38,12 +38,9 @@
     <!-- 결과 화면 (하단 영역을 대체: 3D 감상 화면은 위에 그대로) -->
     <section id="result" class="hidden">
       <div class="res-card">
-        <div class="res-top"><div class="res-name"><small>완성!</small><h2 id="res-title"></h2></div><div class="res-sc"><b id="res-score"></b><span>점</span></div></div>
-        <div class="res-sub"><span id="res-grade"></span></div>
-        <p id="res-comment"></p>
-        <div id="res-parts"></div>
-        <div class="res-btns"><button id="btn-save" class="btn main" type="button">이미지 저장</button><button id="btn-share" class="btn sub" type="button">공유</button><button id="btn-view" class="btn sub" type="button">시점 초기화</button></div>
-        <button id="btn-again" class="btn sub wide" type="button">처음부터 다시 만들기</button>
+        <input id="res-name" type="text" maxlength="16" autocomplete="off" placeholder="빵 이름을 지어주세요" aria-label="빵 이름" />
+        <div class="res-btns"><button id="btn-save" class="btn main" type="button">이미지 저장</button><button id="btn-share" class="btn sub" type="button">공유하기</button></div>
+        <button id="btn-again" class="btn sub wide" type="button">다시 만들기</button>
       </div>
     </section>
 

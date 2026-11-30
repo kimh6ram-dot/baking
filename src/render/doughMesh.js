@@ -21,14 +21,18 @@ const SOLID_GEO = {
 // 굽기 질감 셰이더 조각 (MeshLambertMaterial 확장)
 const CRUST_DECL = `#include <common>
 uniform float uBake;
+uniform vec3 uFlavor;
 uniform sampler2D uCrust;`;
 const CRUST_APPLY = `#include <map_fragment>
 if (uBake > 0.0) {
   vec3 cm = texture2D(uCrust, vMapUv * 1.3).rgb;
   float k = uBake;
-  float dark = 0.38 * cm.r * smoothstep(0.12, 0.7, k) + 0.6 * cm.g * smoothstep(0.35, 0.95, k) + 0.16 * cm.b * smoothstep(0.2, 1.0, k);
+  float dark = 0.38 * uFlavor.x * cm.r * smoothstep(0.12, 0.7, k) + 0.6 * uFlavor.y * cm.g * smoothstep(0.35, 0.95, k) + 0.16 * uFlavor.z * cm.b * smoothstep(0.2, 1.0, k);
   diffuseColor.rgb *= 1.0 - clamp(dark, 0.0, 0.8);
 }`;
+
+// 맛별 굽기 질감 가중치 [기공, 갈라짐, 얼룩]
+const FLAVOR_TEX = { plain: [1, 1, 1], choco: [0.9, 1.6, 0.8], matcha: [1.6, 0.8, 0.9], berry: [0.9, 0.8, 1.9] };
 
 export class DoughMesh {
   constructor() {
@@ -41,9 +45,9 @@ export class DoughMesh {
     }
     this.mat = new THREE.MeshLambertMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true });
     // 굽기 질감: 기공(R)·작은 갈라짐(G)·노릇한 얼룩(B) 마스크를 굽기 정도(uBake)에 따라 점진적으로 드러낸다
-    this.uBake = { value: 0 }; this.uCrust = { value: crustTexture() };
+    this.uBake = { value: 0 }; this.uFlavor = { value: new THREE.Vector3(1, 1, 1) }; this.uCrust = { value: crustTexture() };
     this.mat.onBeforeCompile = sh => {
-      sh.uniforms.uBake = this.uBake; sh.uniforms.uCrust = this.uCrust;
+      sh.uniforms.uBake = this.uBake; sh.uniforms.uFlavor = this.uFlavor; sh.uniforms.uCrust = this.uCrust;
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', CRUST_DECL)
         .replace('#include <map_fragment>', CRUST_APPLY);
@@ -121,6 +125,7 @@ export class DoughMesh {
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
     }
     this.updateColors(d, body); this.uBake.value = d.bake || 0;
+    const fl = FLAVOR_TEX[d.flavor] || FLAVOR_TEX.plain; this.uFlavor.value.set(fl[0], fl[1], fl[2]);   // 맛에 따라 기공/갈라짐/얼룩 강도가 달라진다
     this.syncSolids(d);
   }
 

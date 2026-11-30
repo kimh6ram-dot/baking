@@ -15,7 +15,7 @@ export class UI {
     this.el.dots.innerHTML = ''; for (let i = 0; i < n; i++) { const s = document.createElement('i'); this.el.dots.appendChild(s); }
   }
   setStep(index, total, name) {
-    this.setIf('step', this.el.step, 'textContent', `${index}/${total} ${name}`);
+    this.setIf('step', this.el.step, 'textContent', index > total ? name : `${index}/${total} ${name}`);
     [...this.el.dots.children].forEach((d, i) => { d.className = i + 1 < index ? 'done' : (i + 1 === index ? 'cur' : ''); });
   }
   setHint(t) { this.setIf('hint', this.el.hint, 'textContent', t); }
@@ -36,6 +36,14 @@ export class UI {
     if (!label) return;
     const b = document.createElement('button'); b.className = 'btn tool' + (active ? ' on' : ''); b.textContent = label; b.type = 'button';
     b.addEventListener('click', onClick); s.appendChild(b); this.toolBtn = b;
+  }
+  // 내비 줄에 아이콘 버튼 여러 개 (꾸미기: 되돌리기/초기화)
+  setToolButtons(list) {
+    const s = this.el.toolSlot; s.innerHTML = '';
+    for (const it of list) {
+      const b = document.createElement('button'); b.className = 'btn tool icon'; b.type = 'button'; b.id = it.id; b.textContent = it.label; b.title = it.title || ''; b.setAttribute('aria-label', it.title || it.label);
+      b.addEventListener('click', it.onClick); s.appendChild(b);
+    }
   }
   toast(msg) {
     const t = this.el.toast; t.textContent = msg; t.classList.add('show');

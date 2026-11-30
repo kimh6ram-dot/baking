@@ -39,11 +39,11 @@ class Game {
     const $ = id => document.getElementById(id);
     $('btn-save').addEventListener('click', () => this.onSave());
     $('btn-share').addEventListener('click', () => this.onShare());
-    $('btn-view').addEventListener('click', () => this.engine.resetOrbit());          // 초기 카메라 위치로 복귀
     $('btn-again').addEventListener('click', () => this.restart());
+    $('res-name').addEventListener('input', e => { this.state.dough.name = e.target.value; });          // 빵 이름 직접 입력
     $('img-close').addEventListener('click', () => this.closeImageModal());
     $('img-modal').addEventListener('click', e => { if (e.target.id === 'img-modal') this.closeImageModal(); });
-    $('img-share').addEventListener('click', async () => { if (this.imgFile && (await shareFile(this.imgFile.file, this.result)) === 'shared') this.closeImageModal(); });
+    $('img-share').addEventListener('click', async () => { if (this.imgFile && (await shareFile(this.imgFile.file, { title: this.getName() })) === 'shared') this.closeImageModal(); });
     window.addEventListener('contextmenu', e => e.preventDefault());
   }
 
@@ -70,7 +70,7 @@ class Game {
     this.world.rollingPin.visible = false; this.world.spatula.visible = false;
     if (!s.intro) ui.setStep(this.state.stageIndex, CRAFT_COUNT, s.name);
     s.enter && s.enter(ctx);
-    ui.setNav({ nextLabel: s.nextLabel, nextEnabled: false, prevVisible: this.state.stageIndex > 1, resetVisible: !s.result });
+    ui.setNav({ nextLabel: s.nextLabel, nextEnabled: false, prevVisible: this.state.stageIndex > 1, resetVisible: !s.result && !s.noReset });
   }
   resetStage() {
     const s = this.stage; s.exit && s.exit(this.ctx);
@@ -82,24 +82,21 @@ class Game {
   restart() { this.goTo(0); }
 
   showResult(r) {
-    this.result = r; const $ = id => document.getElementById(id), P = r.parts;
-    $('res-title').textContent = r.title; $('res-score').textContent = r.score; $('res-grade').textContent = `${r.grade} 등급 · ${r.bakeLabel}`; $('res-comment').textContent = r.comment;
-    const rows = [['재료 배합', P.ingredients, 25], ['반죽·섞기', P.dough, 25], ['발효', P.ferment, 15], ['굽기', P.bake, 35]];
-    $('res-parts').innerHTML = rows.map(([n, v, max]) => `<div class="part"><span>${n}</span><div class="bar"><i style="width:${Math.round(v / max * 100)}%"></i></div><b>${v.toFixed(1)}<small>/${max}</small></b></div>`).join('');
-    this.ui.showResult(true);
+    this.result = r; document.getElementById('res-name').value = r.title; this.ui.showResult(true);
   }
+  getName() { const v = document.getElementById('res-name').value.trim(); return v || this.result.title; }
 
   // ── 이미지 저장 / 공유 ──
   async makeImage() {
     if (this.imgBusy || !this.result) return null; this.imgBusy = true; this.ui.toast('이미지를 만드는 중이에요…');
-    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => r())); return await buildResultFile(this.engine, this.result); }
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => r())); return await buildResultFile(this.engine, { title: this.getName() }); }
     catch (e) { console.error(e); this.ui.toast('이미지를 만들지 못했어요'); return null; }
     finally { this.imgBusy = false; }
   }
   async onSave() { const f = await this.makeImage(); if (f) this.openImageModal(f); }
   async onShare() {
     const f = await this.makeImage(); if (!f) return;
-    if (canShareFile(f.file)) { const r = await shareFile(f.file, this.result); if (r === 'shared' || r === 'cancel') { URL.revokeObjectURL(f.url); return; } }
+    if (canShareFile(f.file)) { const r = await shareFile(f.file, { title: this.getName() }); if (r === 'shared' || r === 'cancel') { URL.revokeObjectURL(f.url); return; } }
     this.openImageModal(f);                                           // 파일 공유 미지원 → 저장 화면으로 대체
   }
   // 저장 미리보기: 다운로드 링크 + (인앱 브라우저/iOS 대비) 이미지 길게 눌러 저장
@@ -121,7 +118,7 @@ class Game {
     this.world.update(dt, t, d);
     if (!s.intro) {
       ui.setHint(s.hint(ctx)); ui.setMeters(s.meters(ctx));
-      ui.setNav({ nextLabel: s.nextLabel, nextEnabled: !!s.canNext(ctx), prevVisible: this.state.stageIndex > 1, resetVisible: !s.result });
+      ui.setNav({ nextLabel: s.nextLabel, nextEnabled: !!s.canNext(ctx), prevVisible: this.state.stageIndex > 1, resetVisible: !s.result && !s.noReset });
     }
   }
 }

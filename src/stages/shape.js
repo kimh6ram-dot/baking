@@ -2,12 +2,14 @@
 import * as THREE from 'three';
 import { BOARD_TOP } from '../render/world.js';
 import { SHAPE_LIST, SHAPE_OUTLINES, outlinePath } from '../dough/shapes.js';
+import { fitViewFor } from './decorate.js';
 import { buildCutout, resample, smoothPoly, selfIntersects, polyArea, polyCentroid } from '../dough/cutout.js';
 
 const MIN_AREA = 0.35;          // 이보다 작으면 "너무 작음"
 const CLOSE_DIST = 0.4;         // 시작점-끝점이 이 거리 이내면 닫힌 도형
 const MIN_FOOT_Y = 0.06;        // 반죽 위로 인정하는 최소 높이
 
+const SIMPLE = ['round', 'heart', 'star', 'free'];   // 간소화: 기본 모양 4가지 (원형·하트·별·자유)
 const st = { free: false, drawing: false, raw: [], applied: false, guide: false };
 
 const inside = (body, x, z) => body.heightAt(x, z) > MIN_FOOT_Y;
@@ -43,23 +45,23 @@ export const shapeStage = {
   id: 'shape', name: '모양 만들기',
   view: { look: [0, 0.1, 0.2], pitch: 62, fitW: 6.2 },
   layout: { bowl: false, mix: false },
-  hint: () => (st.free && !st.applied) ? '원하는 모양을 그려주세요.' : (st.applied ? '모양이 만들어졌어요! 다른 모양도 골라볼 수 있어요' : '원하는 모양을 골라보세요'),
+  hint: () => (st.free && !st.applied) ? '원하는 모양을 그려주세요.' : (st.applied ? '마음에 들면 다음으로 가요' : '모양을 골라요'),
   meters: () => [],
-  canNext: () => !(st.free && !st.applied), nextLabel: '발효 →',
+  canNext: () => !(st.free && !st.applied), nextLabel: '굽기 →',
   resetFields: ctx => { const d = ctx.state.dough; if (d.body) d.body.restore('shape', d); d.shape = 'none'; d.shapeOutline = null; ctx.world.path.clear(); },
 
   enter(ctx) {
-    const d = ctx.state.dough;
+    const d = ctx.state.dough; ctx.engine.setView({ look: [0, 0.1, 0.2], pitch: 62, fitW: Math.max(4.4, fitViewFor(d.body, 1.0)) });
     if (ctx.forward || !d.body.snaps.shape) d.body.snapshot('shape', d);     // 앞으로 진입할 때만 '원본 반죽' 스냅샷을 갱신 (되돌아온 경우 기존 스냅샷 유지)
     const cut = d.shape && d.shape !== 'none';
     Object.assign(st, { free: d.shape === 'free', drawing: false, raw: [], applied: cut });
     ctx.ui.setPanel(el => {
       const row = document.createElement('div'); row.className = 'ing-grid shapes';
-      for (const s of SHAPE_LIST) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'ing'; b.dataset.shape = s.id;
+      for (const s of SHAPE_LIST.filter(x => SIMPLE.includes(x.id))) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'ing big'; b.dataset.shape = s.id;
         const icon = s.id === 'free'
-          ? '<svg viewBox="0 0 30 30" width="26" height="26"><path d="M5,22 C8,8 14,6 18,12 S24,22 26,10" fill="none" stroke="#B85A18" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="1 4"/></svg>'
-          : `<svg viewBox="0 0 30 30" width="26" height="26"><path d="${outlinePath(s.id)}" fill="#E0A862" stroke="#B85A18" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+          ? '<svg viewBox="0 0 30 30" width="32" height="32"><path d="M5,22 C8,8 14,6 18,12 S24,22 26,10" fill="none" stroke="#B85A18" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="1 4"/></svg>'
+          : `<svg viewBox="0 0 30 30" width="32" height="32"><path d="${outlinePath(s.id)}" fill="#E0A862" stroke="#B85A18" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
         b.innerHTML = `${icon}<span class="nm">${s.name}</span>`;
         b.addEventListener('click', () => this.choose(ctx, s.id));
         row.appendChild(b);

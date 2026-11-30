@@ -7,9 +7,9 @@ import { BOARD_TOP } from '../render/world.js';
 const TOOLS = [
   { id: 'choco', kind: 'pen', pen: 'choco' }, { id: 'white', kind: 'pen', pen: 'white' },
   { id: 'strawberryPen', kind: 'pen', pen: 'strawberryPen' }, { id: 'matchaPen', kind: 'pen', pen: 'matchaPen' },
-  { id: 'strawberry', kind: 'item', label: '딸기', icon: '🍓', gap: 0.5 }, { id: 'chip', kind: 'item', label: '초콜릿 칩', icon: '🟫', gap: 0.26 },
+  { id: 'strawberry', kind: 'item', label: '딸기', icon: '🍓', gap: 0.5 }, { id: 'chip', kind: 'item', label: '초코칩', icon: 'sw:#3B2316', gap: 0.26 },
   { id: 'almond', kind: 'item', label: '아몬드', icon: '🥜', gap: 0.26 },
-  { id: 'sprinkle', kind: 'dust', label: '스프링클', icon: '🌈', n: 12 }, { id: 'sugar', kind: 'dust', label: '슈가파우더', icon: '❄️', n: 22 },
+  { id: 'sprinkle', kind: 'dust', label: '스프링클', icon: '🌈', n: 12 },
 ];
 const byId = Object.fromEntries(TOOLS.map(t => [t.id, t]));
 const dc = { startLen: 0, sel: 'choco', down: false, stroke: null, lastNdc: null, dust: null, lastItemP: null, lastP: null, undoBtn: null, capWarned: false };
@@ -24,7 +24,7 @@ function footprintR(body) {
   for (let i = 0; i < body.topo.n; i++) if (top[i] && P[i * 3 + 1] > 0.03) r = Math.max(r, Math.hypot(P[i * 3] - mx, P[i * 3 + 2] - mz));
   return r;
 }
-export const fitViewFor = (body, extra = 1.2) => Math.min(7.5, Math.max(4.2, footprintR(body) * 2.5 + extra));
+export const fitViewFor = (body, extra = 0.7) => Math.min(7, Math.max(3.4, footprintR(body) * 2.15 + extra));   // 빵이 화면을 크게 채우도록 여백을 작게
 
 function endGesture(ctx) {
   const d = ctx.state.dough;
@@ -87,9 +87,10 @@ export const decorateStage = {
   id: 'decorate', name: '꾸미기', zoom: true,
   view: { look: [0, 0.2, 0.2], pitch: 60, fitW: 6.2 },
   layout: { bowl: false, mix: false },
-  hint: () => { const t = byId[dc.sel]; return t.kind === 'pen' ? '빵 위를 드래그해서 그림을 그려보세요' : t.kind === 'item' ? '빵을 터치해서 토핑을 올려보세요' : '터치하거나 드래그해서 뿌려보세요'; },
-  meters: ctx => { const n = ctx.state.dough.decor.length; return n ? [{ label: '꾸민 요소', text: `${n}개` }] : []; },
-  canNext: () => true, nextLabel: '✨ 완성!',
+  hint: () => { const t = byId[dc.sel]; return t.kind === 'pen' ? '빵 위에 그림을 그려요' : t.kind === 'item' ? '빵을 눌러서 올려요' : '문질러서 뿌려요'; },
+  meters: () => [],
+  noReset: true,                                                      // 되돌리기/초기화가 있으므로 '다시하기' 버튼은 숨김
+  canNext: () => true, nextLabel: '완성 →',
   resetFields: ctx => { ctx.state.dough.decor = []; },
 
   enter(ctx) {
@@ -97,24 +98,28 @@ export const decorateStage = {
     ctx.world.dough.group.rotation.y = 0;
     ctx.engine.setView({ look: [0, 0.2, 0.2], pitch: 60, fitW: fitViewFor(d.body) });
     ctx.ui.setPanel(el => {
-      const grid = document.createElement('div'); grid.className = 'ing-grid deco';
-      for (const t of TOOLS) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'ing'; b.dataset.tool = t.id;
-        b.innerHTML = t.kind === 'pen' ? `<i class="sw" style="background:${penColor(t)}"></i><span class="nm">${PENS[t.pen].name}</span>` : `<span class="ic">${t.icon}</span><span class="nm">${t.label}</span>`;
-        b.addEventListener('click', () => { dc.sel = t.id; }); grid.appendChild(b);
-      }
-      const edit = document.createElement('div'); edit.className = 'deco-edit';
-      const mk = (txt, fn, id) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sub mini'; b.textContent = txt; b.id = id; b.addEventListener('click', fn); edit.appendChild(b); return b; };
-      dc.undoBtn = mk('↶ 되돌리기', () => { endGesture(ctx); ctx.state.dough.decor.pop(); }, 'dc-undo');
-      mk('🗑 초기화', () => { endGesture(ctx); ctx.state.dough.decor = []; }, 'dc-clear');
-      mk('＋', () => ctx.engine.zoomBy(1.3), 'dc-zin'); mk('－', () => ctx.engine.zoomBy(1 / 1.3), 'dc-zout');
-      el.append(grid, edit);
+      const mkRow = tools => {
+        const row = document.createElement('div'); row.className = 'ing-grid deco';
+        for (const t of tools) {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'ing'; b.dataset.tool = t.id; b.title = t.kind === 'pen' ? PENS[t.pen].name : t.label;
+          const icon = t.kind === 'pen' ? `<i class="sw" style="background:${penColor(t)}"></i>` : t.icon.startsWith('sw:') ? `<i class="sw chip" style="background:${t.icon.slice(3)}"></i>` : `<span class="ic">${t.icon}</span>`;
+          b.innerHTML = `${icon}<span class="nm">${t.kind === 'pen' ? PENS[t.pen].name.replace(' 펜', '') + '펜' : t.label}</span>`;
+          b.addEventListener('click', () => { dc.sel = t.id; }); row.appendChild(b);
+        }
+        return row;
+      };
+      el.append(mkRow(TOOLS.filter(t => t.kind === 'pen')), mkRow(TOOLS.filter(t => t.kind !== 'pen')));
     });
+    ctx.ui.setToolButtons([
+      { id: 'dc-undo', label: '↶', title: '되돌리기', onClick: () => { endGesture(ctx); ctx.state.dough.decor.pop(); } },
+      { id: 'dc-clear', label: '🗑', title: '모두 지우기', onClick: () => { endGesture(ctx); ctx.state.dough.decor = []; } },
+    ]);
   },
   exit(ctx) { endGesture(ctx); },
   update(dt, ctx) {
     document.querySelectorAll('#panel [data-tool]').forEach(b => b.classList.toggle('has', b.dataset.tool === dc.sel));
-    if (dc.undoBtn) dc.undoBtn.disabled = ctx.state.dough.decor.length === 0;
+    const u = document.getElementById('dc-undo'), c = document.getElementById('dc-clear'), empty = ctx.state.dough.decor.length === 0;
+    if (u) u.disabled = empty; if (c) c.disabled = empty;
   },
 
   pointer: {
