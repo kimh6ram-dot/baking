@@ -7,7 +7,7 @@ const URL = process.env.QA_URL || 'http://localhost:5173/';
   const b = await pw.chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })).newPage();
   p.on('pageerror', e => console.log('PAGEERR', e.message));
-  await p.goto(URL); await p.waitForTimeout(800); await p.click('#btn-start'); await p.waitForTimeout(500);
+  await p.goto(URL); await p.waitForTimeout(800); await p.click('#btn-start'); await p.waitForTimeout(500); await p.evaluate(() => __game.stage.debugFill(__game.ctx, 'plain'));
   await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await p.click('#btn-next'); await p.waitForTimeout(700);
   await p.evaluate(() => { __game.state.dough.knead = 1; }); await p.click('#btn-next'); await p.waitForTimeout(700);
   await p.click('[data-shape="round"]'); await p.waitForTimeout(700); { const c = await (await p.$('#gl')).boundingBox(); await p.mouse.click(c.x + c.width / 2, c.y + c.height / 2); } await p.waitForTimeout(1800);

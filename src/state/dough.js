@@ -8,6 +8,7 @@ const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 
 export function createDough() {
   return {
     name: '',          // 플레이어가 직접 지은 빵 이름 (비어 있으면 기본 이름)
+    flavorChosen: false, // 맛 선택(재료 4종 투입 후) 완료 여부
     flavor: 'plain',   // 플레인 | 초코 | 말차 | 딸기 (한 가지만)
     ingredients: {},   // id -> { count, amount, order }
     solids: [],        // { type, home:[x,y,z](단위구 좌표), scatter:[x,z], rot, born }
@@ -70,7 +71,7 @@ function rand(rng) { return rng.v = (rng.v * 16807) % 2147483647, rng.v / 214748
 // 재료 추가. 반환: { ok, reason }
 export function addIngredient(d, id) {
   const s = BY_ID[id];
-  const e = d.ingredients[id] || { count: 0, amount: 0, order: Object.keys(d.ingredients).length };
+  const e = d.ingredients[id] || { count: 0, amount: 0, order: s.hidden ? 99 : Object.keys(d.ingredients).filter(k => !BY_ID[k].hidden).length };   // 슬롯 순서는 눈에 보이는 재료 기준
   if (e.amount + s.unit > s.max) return { ok: false, reason: `${s.name}은(는) 더 넣을 수 없어요` };
   if (totalAmount(d) + s.unit > MAX_TOTAL) return { ok: false, reason: '볼이 가득 찼어요' };
   e.count++; e.amount += s.unit; d.ingredients[id] = e;
@@ -108,13 +109,13 @@ export function setRecipe(d, flavor = d.flavor || 'plain') {
   d.ingredients = {}; d.solids = []; d.flavor = flavor; d.mix = 0; d.mixed = false;
   for (const [id, n] of BASE_RECIPE) for (let i = 0; i < n; i++) addIngredient(d, id);
   const f = FLAVORS[flavor]; if (f.ing) for (let i = 0; i < f.taps; i++) addIngredient(d, f.ing);
-  d.mix = 0; recalc(d);
+  d.mix = 0; d.flavorChosen = true; recalc(d);
 }
 // 맛 변경: 이전 맛 재료를 빼고 새 맛 재료를 넣는다 (섞임이 조금 풀려 다시 섞어야 함)
 export function setFlavor(d, flavor) {
   if (flavor === d.flavor) return false;
   for (const f of Object.values(FLAVORS)) if (f.ing) delete d.ingredients[f.ing];
-  let k = 0; for (const id in d.ingredients) d.ingredients[id].order = k++;       // 슬롯 순서 재정렬
+  let k = 0; for (const id in d.ingredients) if (!BY_ID[id].hidden) d.ingredients[id].order = k++;       // 슬롯 순서 재정렬 (보이는 재료만)
   d.flavor = flavor; const f = FLAVORS[flavor];
   if (f.ing) for (let i = 0; i < f.taps; i++) addIngredient(d, f.ing);
   if (d.mix > 0.7) d.mix = 0.7; d.mixed = false; recalc(d);

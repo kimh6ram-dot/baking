@@ -32,6 +32,7 @@ if (uBake > 0.0) {
 }`;
 
 // 맛별 구움색(가장자리/표면에 입혀지는 색). 기본 반죽색은 유지한 채 이쪽으로 점진적으로 변한다
+const hexToRgbLocal = h => { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
 const FLAVOR_CRUST = { plain: [0.80, 0.50, 0.22], choco: [0.20, 0.12, 0.07], matcha: [0.33, 0.34, 0.14], berry: [0.66, 0.38, 0.27] };
 // 맛별 굽기 질감 가중치 [기공, 갈라짐, 얼룩]
 const FLAVOR_TEX = { plain: [1, 1, 1], choco: [0.9, 1.6, 0.8], matcha: [1.6, 0.8, 0.9], berry: [0.9, 0.8, 1.9] };
@@ -57,7 +58,7 @@ export class DoughMesh {
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
     this.group.add(this.mesh);
     this.solidMeshes = []; this.solidGroup = new THREE.Group(); this.group.add(this.solidGroup);
-    this.dims = { R: 1, H: 1 }; this.matMap = {}; this.mixedT = 0; this.bounce = 0;
+    this.dims = { R: 1, H: 1 }; this.matMap = {}; this.mixedT = 0; this.bounce = 0; this.swirl = 0; this.pileFn = null;
   }
 
   makeGeo(topo) {
@@ -138,6 +139,7 @@ export class DoughMesh {
   updateColors(d, body) {
     const base = d.params.color, b = d.bake || 0, col = this.col, n = this.topo.n, A = this.arr;
     const ao = i => (body ? 0.8 + 0.2 * ss(0, 0.1, A[i * 3 + 1]) : 1);                 // 바닥/옆면 아래쪽은 살짝 어둡게 (접촉 음영)
+    if (!body && d.mix > 0 && d.mix < 1) { this.streakColors(d); return; }      // 섞이는 중: 줄무늬(마블링) 색
     if (!body || b <= 0.001) { for (let i = 0; i < n; i++) { const a = ao(i); col[i * 3] = base[0] * a; col[i * 3 + 1] = base[1] * a; col[i * 3 + 2] = base[2] * a; } this.geo.attributes.color.needsUpdate = true; return; }
     const crust = FLAVOR_CRUST[d.flavor] || FLAVOR_CRUST.plain, char = [0, 1, 2].map(k => base[k] * 0.12 + [0.04, 0.03, 0.025][k]);
     body.ensureRim(); const dist = body.rimDist, nz = body.nz, top = this.topo.top;
@@ -147,6 +149,20 @@ export class DoughMesh {
       const bi = top[i] ? b * (0.5 + 0.25 * (A[i * 3 + 1] / yMax) + 0.6 * Math.exp(-dist[i] / 0.32) + 0.14 * nz[i]) : b * 0.4;
       const s1 = ss(0, 0.9, bi) * 0.92, s2 = ss(1.0, 1.5, bi), a = ao(i);
       for (let k = 0; k < 3; k++) { let c = base[k] + (crust[k] - base[k]) * s1; c += (char[k] - c) * s2; col[i * 3 + k] = c * a; }
+    }
+    this.geo.attributes.color.needsUpdate = true;
+  }
+
+  // 섞이는 중인 덩어리: 밀가루(크림) / 계란·버터(노랑) / 맛 가루 색이 소용돌이 줄무늬로 보이고, 섞일수록 반죽 색 하나로 수렴한다
+  streakColors(d) {
+    const col = this.col, n = this.topo.n, U = TOPO.U, base = d.params.color, mix = d.mix, sw = this.swirl || 0;
+    const amt = id => (d.ingredients[id] ? d.ingredients[id].amount : 0), yolkW = amt('egg') * 1.2 + amt('butter') * 0.8, flav = ['cocoa', 'matcha', 'berry'].find(k => amt(k) > 0), flavW = flav ? amt(flav) * 2.5 : 0;
+    const wTot = amt('flour') + amt('milk') * 0.6 + 20 + yolkW + flavW + 1e-3, yMix = Math.min(1, (yolkW / wTot) * 2.4), fMix = Math.min(1, (flavW / wTot) * 2.4);
+    const cream = [0.95, 0.92, 0.84], yolk = [0.95, 0.78, 0.34], fc = flav ? hexToRgbLocal(BY_ID[flav].color) : base, k = ss(0.3, 0.95, mix);     // k: 섞임에 따라 줄무늬 → 균일색
+    for (let i = 0; i < n; i++) {
+      const x = U[i * 3], z = U[i * 3 + 2], th = Math.atan2(z, x), r = Math.hypot(x, z);
+      const t = 0.5 + 0.5 * Math.sin(3 * th + 6 * r + sw * 1.3), u = 0.5 + 0.5 * Math.sin(5 * th - 4 * r - sw * 0.9 + 1.7), a = Math.min(1, yMix * t), b2 = Math.min(1 - a, fMix * u);
+      for (let q = 0; q < 3; q++) { const streak = cream[q] * (1 - a - b2) + yolk[q] * a + fc[q] * b2; col[i * 3 + q] = streak + (base[q] - streak) * k; }
     }
     this.geo.attributes.color.needsUpdate = true;
   }
@@ -172,7 +188,8 @@ export class DoughMesh {
       } else {                                                      // 섞기 중: 볼 바닥 → 반죽 안으로 모임
         const age = now - s.born, drop = 3.2 * Math.pow(Math.max(0, 1 - age / 0.55), 2);
         const hx = s.home[0] * R, hy = s.home[1] * H, hz = s.home[2] * R;
-        mesh.position.set(lerp(s.scatter[0] * 0.95, hx, e), lerp(0.1, hy, e) + drop * (1 - e), lerp(s.scatter[1] * 0.95, hz, e));
+        const sx0 = s.scatter[0], sz0 = s.scatter[1], landY = Math.max(0.02, (this.pileFn ? this.pileFn(sx0, sz0) : 0)) + sz[1] * 0.5 * k;      // 쌓인 가루 표면 위에 안착 (공중에 뜨거나 관통하지 않음)
+        mesh.position.set(lerp(sx0, hx, e), lerp(landY, hy, e) + drop * (1 - e), lerp(sz0, hz, e));
       }
       mesh.scale.set(sz[0] * k, sz[1] * k, sz[2] * k);
     }

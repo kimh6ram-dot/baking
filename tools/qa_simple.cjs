@@ -36,25 +36,15 @@ const info = p => p.evaluate(() => { const b = __game.state.dough.body; if (!b) 
   console.log('=== 구조: 단계 ===');
   console.log('stages', await p.evaluate(() => __game.constructor && 0 || document.getElementById('dots').children.length + ' dots'));
 
-  console.log('=== 1. 재료 섞기 ===');
+  console.log('=== 1. 재료 섞기 (상세 검증은 tools/qa_mix.cjs) ===');
   await p.click('#btn-start'); await p.waitForTimeout(1500);
-  const m1 = await p.evaluate(() => { const d = __game.state.dough; return { step: document.getElementById('step').textContent, hint: document.getElementById('hint').textContent, flavors: [...document.querySelectorAll('#panel [data-flavor]')].map(b => b.textContent.trim()), ingGrid: document.querySelectorAll('#panel [data-id]').length, ingredients: Object.fromEntries(Object.entries(d.ingredients).map(([k, v]) => [k, v.amount])), flavor: d.flavor, spatula: __game.world.spatula.visible, meters: getComputedStyle(document.getElementById('meters')).display, toolBtn: !!document.querySelector('#tool-slot button') }; });
-  console.log(JSON.stringify(m1)); console.log('메인 문구:', await p.evaluate(() => document.getElementById('title').textContent)); console.log('layout', JSON.stringify(await layout(p)));
-  const cv = await (await p.$('#gl')).boundingBox(), cx = cv.x + cv.width / 2, cy = cv.y + cv.height / 2;
+  console.log('빈 볼로 시작:', JSON.stringify(await p.evaluate(() => ({ title: document.getElementById('title').textContent, ing: Object.keys(__game.state.dough.ingredients).length, buttons: [...document.querySelectorAll('#panel button')].map(b => b.textContent.trim()) }))), JSON.stringify(await layout(p)));
+  await p.evaluate(f => __game.stage.debugFill(__game.ctx, f), 'choco'); await p.waitForTimeout(800);
+  const cv = await (await p.$('#gl')).boundingBox(), cx = cv.x + cv.width / 2, cy = cv.y + cv.height * 0.55;
   await p.mouse.move(cx, cy); await p.mouse.down(); await p.waitForTimeout(400); await p.mouse.up(); for (let i = 0; i < 15; i++) await p.mouse.click(cx + 30, cy + 10);
   console.log('클릭/정지로 진행 안 됨 mix =', await p.evaluate(() => +__game.state.dough.mix.toFixed(3)), '| 다음 비활성:', await p.evaluate(() => document.getElementById('btn-next').disabled));
-  // 맛별 반죽 색
-  const colors = {};
-  for (const f of ['plain', 'choco', 'matcha', 'berry']) { await p.click(`[data-flavor="${f}"]`); await p.waitForTimeout(250); colors[f] = await p.evaluate(() => __game.state.dough.params.color.map(v => +v.toFixed(2))); }
-  console.log('flavor colors', JSON.stringify(colors), '(plain=크림 / choco=갈색 / matcha=초록 / berry=분홍)');
-  await p.click('[data-flavor="matcha"]'); await circle(p, cx, cy, 70, 1); console.log('1 turn mix', await p.evaluate(() => +__game.state.dough.mix.toFixed(2)));
-  await shot(p, 'g1_mixing', { x: 0, y: 0, width: 390, height: 844 });
-  for (let k = 0; k < 8 && !(await p.evaluate(() => __game.state.dough.mixed)); k++) await circle(p, cx, cy, 70, 1);
-  await p.waitForTimeout(600); console.log('mixed:', await p.evaluate(() => __game.state.dough.mixed), '| hint:', await p.evaluate(() => document.getElementById('hint').textContent), '| 다음 활성:', await p.evaluate(() => !document.getElementById('btn-next').disabled));
-  // 맛 변경 → 다시 섞어야 함
-  await p.click('[data-flavor="choco"]'); await p.waitForTimeout(300); console.log('맛 변경 후 mixed =', await p.evaluate(() => __game.state.dough.mixed), 'mix =', await p.evaluate(() => +__game.state.dough.mix.toFixed(2)));
-  for (let k = 0; k < 8 && !(await p.evaluate(() => __game.state.dough.mixed)); k++) await circle(p, cx, cy, 70, 1);
-  await p.waitForTimeout(600); await shot(p, 'g1_mixed_choco', { x: 0, y: 0, width: 390, height: 844 });
+  for (let k = 0; k < 10 && !(await p.evaluate(() => __game.state.dough.mixed)); k++) await circle(p, cx, cy, 70, 1);
+  await p.waitForTimeout(800); console.log('mixed:', await p.evaluate(() => __game.state.dough.mixed), '| 다음 활성:', await p.evaluate(() => !document.getElementById('btn-next').disabled));
 
   console.log('=== 2. 반죽하기 (손 + 밀대 통합) ===');
   await p.click('#btn-next'); await p.waitForTimeout(1000);
@@ -127,13 +117,13 @@ const info = p => p.evaluate(() => { const b = __game.state.dough.body; if (!b) 
   await p.click('#btn-again'); await p.waitForTimeout(900);
   console.log('다시 만들기:', JSON.stringify(await p.evaluate(() => { const d = __game.state.dough; return { stage: __game.state.stageIndex, ingredients: Object.keys(d.ingredients).length, body: !!d.body, decor: d.decor.length, name: d.name, flavor: d.flavor }; })));
   // 두 번째 판: 처음부터 다시 진행되는지 (재료 자동 제공)
-  await p.click('#btn-start'); await p.waitForTimeout(800); console.log('2판 시작: 재료 자동 제공', await p.evaluate(() => Object.keys(__game.state.dough.ingredients).join(',')));
+  await p.click('#btn-start'); await p.waitForTimeout(800); console.log('2판 시작: 다시 빈 볼 + 밀가루부터', await p.evaluate(() => ({ ing: Object.keys(__game.state.dough.ingredients).length, title: document.getElementById('title').textContent })));
   await p.context().close();
 
   console.log('=== 맛별 굽기 결과(색·질감) ===');
   const sheet = [];
   for (const f of ['plain', 'choco', 'matcha', 'berry']) {
-    const q = await newPage(); await q.click('#btn-start'); await q.waitForTimeout(500); await q.click(`[data-flavor="${f}"]`);
+    const q = await newPage(); await q.click('#btn-start'); await q.waitForTimeout(500); await q.evaluate(f => __game.stage.debugFill(__game.ctx, f), f);
     await q.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await q.waitForTimeout(400); await q.click('#btn-next'); await q.waitForTimeout(700);
     await q.evaluate(() => { __game.state.dough.knead = 1; }); await q.click('#btn-next'); await q.waitForTimeout(700); await q.click('[data-shape="round"]'); await q.waitForTimeout(700); { const b = await (await q.$('#gl')).boundingBox(); await q.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await q.waitForTimeout(1500); } await q.click('#btn-next'); await q.waitForTimeout(700);
     await q.waitForFunction(() => __game.state.dough.bake > 0.05, null, { timeout: 8000 });
@@ -142,7 +132,7 @@ const info = p => p.evaluate(() => { const b = __game.state.dough.body; if (!b) 
     console.log(f, '생반죽 rgb', JSON.stringify(res[0.0001]), '→ 구운 후', JSON.stringify(res[0.7])); sheet.push(f); await q.context().close();
   }
   console.log('=== 작은 폰(360x640) 꾸미기 레이아웃 ===');
-  const sm = await newPage({ width: 360, height: 640 }); await sm.click('#btn-start'); await sm.waitForTimeout(500);
+  const sm = await newPage({ width: 360, height: 640 }); await sm.click('#btn-start'); await sm.waitForTimeout(500); await sm.evaluate(() => __game.stage.debugFill(__game.ctx, 'plain'));
   await sm.evaluate(() => { __game.state.dough.mix = 1; __game.state.dough.mixed = true; }); await sm.click('#btn-next'); await sm.waitForTimeout(600);
   console.log('반죽하기', JSON.stringify(await layout(sm))); await sm.evaluate(() => { __game.state.dough.knead = 1; }); await sm.click('#btn-next'); await sm.waitForTimeout(600); await sm.click('[data-shape="round"]'); await sm.waitForTimeout(600); { const b = await (await sm.$('#gl')).boundingBox(); await sm.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await sm.waitForTimeout(1500); } console.log('모양', JSON.stringify(await layout(sm)));
   await sm.click('#btn-next'); await sm.waitForTimeout(1500); await sm.evaluate(() => { __game.state.dough.bake = 0.6; }); await sm.waitForFunction(() => __game.state.dough.bake > 0.05); await sm.click('#btn-next'); await sm.waitForTimeout(900); console.log('꾸미기', JSON.stringify(await layout(sm)));

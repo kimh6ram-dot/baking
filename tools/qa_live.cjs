@@ -11,7 +11,10 @@ const URL = process.argv[2] || 'https://kimh6ram-dot.github.io/baking/';
   console.log('URL', p.url(), '| game ready:', await p.evaluate(() => !!window.__game), '| title:', await p.title());
   await p.screenshot({ path: path.join(ROOT, 'screenshot', 'live_intro.png') });
   const next = async () => { await p.click('#btn-next'); await p.waitForTimeout(800); };
-  await p.click('#btn-start'); await p.waitForTimeout(1200); await p.click('[data-flavor="matcha"]');
+  await p.click('#btn-start'); await p.waitForTimeout(1200);
+  // 실제 투입 순서 확인(밀가루→계란→우유→버터→맛): 버튼을 차례로 눌러 연출이 끝날 때까지 기다린다
+  for (const k of ['flour', 'egg', 'milk', 'butter']) { await p.click('[data-step="' + k + '"]'); await p.waitForFunction(() => !__game.world.fx.busy && !/쏟는/.test(document.getElementById('hint').textContent), null, { timeout: 20000 }); await p.waitForTimeout(300); }
+  await p.click('[data-flavor="matcha"]'); await p.waitForFunction(() => !__game.world.fx.busy && __game.state.dough.flavorChosen, null, { timeout: 20000 }); await p.waitForTimeout(500);
   await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await next();                 // 1 재료 섞기
   await p.evaluate(() => { __game.state.dough.knead = 1; }); await next();                                              // 2 반죽하기
   await p.click('[data-shape="heart"]'); await p.waitForTimeout(900); { const c = await (await p.$('#gl')).boundingBox(); await p.mouse.click(c.x + c.width / 2, c.y + c.height / 2); } await p.waitForTimeout(2200); await next();   // 커터 터치 → 찍힘                                     // 3 모양 만들기

@@ -16,7 +16,7 @@ const URL = process.env.QA_URL || 'http://localhost:5173/';
   const tapCenter = async () => { const c = await (await p.$('#gl')).boundingBox(); await p.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2); };
 
   console.log('=== ① 이전 단계 이동 / 재시작 ===');
-  await click('#btn-start'); await p.waitForTimeout(900); await click('[data-flavor="berry"]');
+  await click('#btn-start'); await p.waitForTimeout(900); await p.evaluate(() => __game.stage.debugFill(__game.ctx, 'berry'));
   await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await next();                 // → 반죽하기
   await p.evaluate(() => { const b = __game.state.dough.body; for (let pass = 0; pass < 14; pass++) for (let s = 0; s < 30; s++) b.rollAt(-1.5 + pass * 0.22, -1.8 + s * 0.12, 1, 0, 0.1, {}); __game.state.dough.knead = 1; }); await p.waitForTimeout(400);
   const rolled = await st(); console.log('밀기 후', JSON.stringify(rolled));
@@ -37,6 +37,7 @@ const URL = process.env.QA_URL || 'http://localhost:5173/';
   console.log('앞뒤 4회 반복 후', JSON.stringify(await st()), '| GPU geo/tex:', JSON.stringify(await p.evaluate(() => ({ geo: __game.engine.renderer.info.memory.geometries, tex: __game.engine.renderer.info.memory.textures }))));
   await click('#btn-reset'); await p.waitForTimeout(1200); console.log('다시하기(재료 섞기)', JSON.stringify(await p.evaluate(() => ({ ing: Object.keys(__game.state.dough.ingredients).length, mix: __game.state.dough.mix, flavor: __game.state.dough.flavor }))));
 
+  await p.evaluate(() => __game.stage.debugFill(__game.ctx, 'plain'));      // 새 흐름: 빈 볼에서 시작하므로 터치 섞기 테스트 전에 일괄 채우기
   console.log('=== ② 모바일 터치 ===');
   const cdp = await ctx.newCDPSession(p);
   const touch = async (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i + 1 })) });

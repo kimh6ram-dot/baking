@@ -10,7 +10,7 @@ const scr = (p, x, y, z) => p.evaluate(([x, y, z]) => { const c = __game.engine.
   const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })).newPage();
   p.on('pageerror', e => console.log('PAGEERR', e.message));
   await p.goto(URL); await p.waitForTimeout(800); await p.click('#btn-start'); await p.waitForTimeout(500);
-  await p.click(`[data-flavor="${FLAVOR}"]`); await p.waitForTimeout(1800); await shot(p, 'v1_mix_start');
+  await p.evaluate(f => __game.stage.debugFill(__game.ctx, f), FLAVOR); await p.waitForTimeout(1800); await shot(p, 'v1_mix_start');
   const cv = await (await p.$('#gl')).boundingBox(), cx = cv.x + cv.width / 2, cy = cv.y + cv.height / 2;
   const circle = async (r, turns) => { await p.mouse.move(cx + r, cy); await p.mouse.down(); for (let i = 0; i <= 60 * turns; i++) { const a = i / 60 * 2 * Math.PI; await p.mouse.move(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.8); } await p.mouse.up(); };
   await circle(60, 0.6); await p.waitForTimeout(100); await shot(p, 'v1_mix_mid');

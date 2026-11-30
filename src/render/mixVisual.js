@@ -1,6 +1,9 @@
-// 볼 안의 재료 표현: 분말은 떨어져 쌓이는 더미, 액체는 흘러 들어가 고이는 웅덩이.
-// 섞임(d.mix)이 진행될수록 더미/웅덩이가 중앙으로 모이며 반죽(DoughMesh)으로 합쳐진다.
-// 고체 재료(버터·칩·건포도·치즈)는 DoughMesh 가 실제 3D 오브젝트로 그린다.
+// 볼 안의 재료 표현. (이전의 `stream` 원기둥 — scale.y 3.45 로 늘려 세운 "세로 막대" — 은 완전히 제거됨)
+//  - 분말(밀가루/맛 가루): 수북한 가루 더미(반구 + 불규칙 표면). 가루가 떨어지는 연출은 IngredientFx 가 담당
+//  - 계란: 둥근 노른자 + 반투명하게 넓게 퍼진 흰자
+//  - 우유: 바닥을 따라 퍼진 불규칙한 액체 웅덩이 (얇고 반투명)
+//  - 버터(고체)는 DoughMesh 가 실제 3D 큐브로 그리며, pileHeightAt() 으로 쌓인 재료 위에 안착한다
+// 섞이는 동안: 슬롯이 주걱 방향으로 회전(관성 포함), 색이 반죽 색으로 수렴, 더미가 퍼지며 납작해지다 하나의 반죽(DoughMesh)으로 합쳐진다.
 import * as THREE from 'three';
 import { BY_ID, hexToRgb } from '../data/ingredients.js';
 
@@ -8,85 +11,87 @@ const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 const MOUND_GEO = (() => {
-  const g = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const k = 1 + (Math.random() - 0.5) * 0.12; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
+  const g = new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), k = 1 + 0.07 * Math.sin(x * 5.3 + z * 3.1) + 0.05 * Math.sin(z * 7.7 - x * 2.3); p.setX(i, x * k); p.setZ(i, z * k); p.setY(i, p.getY(i) * (1 + 0.08 * Math.sin(x * 9 + z * 6))); }
   g.computeVertexNormals(); return g;
 })();
-const PUDDLE_GEO = new THREE.CylinderGeometry(1, 1, 1, 36);
-const PART_GEO = new THREE.BoxGeometry(1, 1, 1);
+const BLOB_GEO = (() => {                       // 불규칙한 웅덩이(우유): 가장자리 반경에 노이즈
+  const g = new THREE.CircleGeometry(1, 44), p = g.attributes.position;
+  for (let i = 1; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), a = Math.atan2(y, x), k = 0.86 + 0.14 * Math.sin(a * 3 + 1) + 0.08 * Math.sin(a * 5 + 2); p.setX(i, x * k); p.setY(i, y * k); }
+  g.rotateX(-Math.PI / 2); g.computeVertexNormals(); return g;
+})();
 
 export class MixVisual {
   constructor() {
     this.group = new THREE.Group();
-    this.mounds = {}; this.puddles = {}; this.disp = {}; this.particles = []; this.swirl = 0; this.swirlVel = 0;
-    this.partMats = {};
-    this.stream = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10), new THREE.MeshLambertMaterial({ color: '#fff', transparent: true, opacity: 0.85 }));
-    this.stream.visible = false; this.group.add(this.stream); this.streamT = 0; this.streamPos = [0, 0];
+    this.mounds = {}; this.puddles = {}; this.disp = {}; this.manual = {}; this.swirl = 0; this.swirlVel = 0;
+    this.egg = null; this.eggPending = false;
   }
   reset() {
-    for (const k in this.mounds) this.group.remove(this.mounds[k]);
-    for (const k in this.puddles) this.group.remove(this.puddles[k]);
-    for (const p of this.particles) this.group.remove(p.mesh);
-    this.mounds = {}; this.puddles = {}; this.disp = {}; this.particles = []; this.swirl = 0; this.swirlVel = 0; this.stream.visible = false;
+    for (const store of [this.mounds, this.puddles]) for (const k in store) { this.group.remove(store[k]); store[k].material.dispose(); }
+    if (this.egg) this.removeEgg();
+    this.mounds = {}; this.puddles = {}; this.disp = {}; this.manual = {}; this.swirl = 0; this.swirlVel = 0; this.eggPending = false;
   }
+  removeEgg() { for (const m of [this.egg.yolk, this.egg.white]) { this.group.remove(m); m.geometry.dispose(); m.material.dispose(); } this.egg = null; }
   slot(order, sep) {
     if (order === 0) return [0, 0];
     const a = (order - 1) * 2.4 + this.swirl * sep, r = 0.5 * sep;
     return [Math.cos(a) * r, Math.sin(a) * r];
   }
-  // 재료를 넣을 때 호출: 분말은 입자, 액체는 줄기, 고체는 DoughMesh 쪽에서 낙하
-  spawnAdd(id, d) {
-    const s = BY_ID[id], e = d.ingredients[id]; if (!e || s.hidden) return;
-    const sep = 1 - ss(0.12, 0.85, d.mix), [sx, sz] = this.slot(e.order, sep);
-    if (s.kind === 'powder') {
-      let m = this.partMats[id]; if (!m) m = this.partMats[id] = new THREE.MeshLambertMaterial({ color: s.color });
-      const n = id === 'yeast' ? 8 : 22;
-      for (let i = 0; i < n; i++) {
-        const mesh = new THREE.Mesh(PART_GEO, m), z = 0.04 + Math.random() * 0.05; mesh.scale.set(z, z, z);
-        const x = sx + (Math.random() - 0.5) * 0.5, zz = sz + (Math.random() - 0.5) * 0.5;
-        mesh.position.set(x, 3.2 + Math.random() * 1.6, zz); mesh.rotation.set(Math.random() * 6, Math.random() * 6, 0);
-        this.group.add(mesh); this.particles.push({ mesh, vy: -2 - Math.random() * 2, rest: 0.25 + Math.random() * 0.15 });
-      }
-    } else if (s.kind === 'liquid') {
-      this.stream.material.color.set(s.color); this.stream.material.opacity = id === 'water' ? 0.6 : 0.9;
-      this.streamT = 0.5; this.streamPos = [sx, sz];
-    }
+  // 연출이 쌓이는 양을 직접 제어 (0 → 목표). 끝나면 releaseManual
+  setManual(id, v) { this.disp[id] = v; this.manual[id] = true; }
+  releaseManual(id) { delete this.manual[id]; }
+  // 계란 연출이 끝나면 임시 메시를 볼의 계란 오브젝트로 넘겨받는다
+  adoptEgg(yolk, white, fromGroup) {
+    if (this.egg) this.removeEgg();
+    fromGroup.remove(yolk); fromGroup.remove(white); this.group.add(yolk, white);
+    yolk.position.y -= this.group.position.y; white.position.y -= this.group.position.y;            // 월드 → 볼 로컬
+    this.egg = { yolk, white }; this.eggPending = false;
   }
-  update(d, dt, time, dough) {
-    this.swirl += this.swirlVel * dt; this.swirlVel *= Math.exp(-2.2 * dt);        // 손을 떼어도 재료가 관성으로 잠시 더 돈다
+  // 로컬 좌표 (x,z) 에서 쌓인 가루 표면 높이 (버터·낙하물 안착용)
+  pileHeightAt(x, z) {
+    let h = 0;
+    for (const id in this.mounds) {
+      const m = this.mounds[id]; if (!m.visible || m.scale.x < 0.03) continue;
+      const dx = x - m.position.x, dz = z - m.position.z, r = Math.hypot(dx, dz) / m.scale.x;
+      if (r < 1) h = Math.max(h, m.scale.y * Math.sqrt(1 - r * r));
+    }
+    return h;
+  }
+  update(d, dt, time) {
+    this.swirl += this.swirlVel * dt; this.swirlVel *= Math.exp(-2.2 * dt);                     // 손을 떼어도 재료가 관성으로 잠시 더 돈다
     const g = ss(0.12, 0.85, d.mix), sep = 1 - g, vis = 1 - g, bl = Math.pow(ss(0, 0.9, d.mix), 0.8);   // bl: 섞일수록 재료 색이 반죽 색으로 수렴 (경계가 사라짐)
-    const dc = d.params.color;
-    for (const store of [this.mounds, this.puddles]) for (const id in store) if (!d.ingredients[id]) { this.group.remove(store[id]); delete store[id]; delete this.disp[id]; }   // 맛 변경으로 빠진 재료 정리
+    const dc = d.params.color, dough = new THREE.Color(dc[0], dc[1], dc[2]);
+    for (const store of [this.mounds, this.puddles]) for (const id in store) if (!d.ingredients[id]) { this.group.remove(store[id]); store[id].material.dispose(); delete store[id]; delete this.disp[id]; delete this.manual[id]; }   // 맛 변경으로 빠진 재료 정리
+    if (this.egg && !d.ingredients.egg) this.removeEgg();
     for (const id in d.ingredients) {
-      const s = BY_ID[id], e = d.ingredients[id]; if (s.hidden) continue;
-      this.disp[id] = (this.disp[id] ?? 0) + (e.amount - (this.disp[id] ?? 0)) * (1 - Math.exp(-5 * dt));
-      const a = this.disp[id];
-      if (s.kind === 'solid') continue;
-      const own = hexToRgb(s.color), col = new THREE.Color(own[0], own[1], own[2]).lerp(new THREE.Color(dc[0], dc[1], dc[2]), bl);
-      const [x, z] = this.slot(e.order, sep);
+      const s = BY_ID[id], e = d.ingredients[id];
+      if (id === 'egg') { this.updateEgg(d, e, sep, vis, bl, dough); continue; }
+      if (s.hidden || s.kind === 'solid') continue;
+      if (!this.manual[id]) this.disp[id] = (this.disp[id] ?? 0) + (e.amount - (this.disp[id] ?? 0)) * (1 - Math.exp(-5 * dt));
+      const a = this.disp[id] ?? 0, own = hexToRgb(s.color), col = new THREE.Color(own[0], own[1], own[2]).lerp(dough, bl), [x, z] = this.slot(e.order, sep), k = Math.max(0.001, vis);
       if (s.kind === 'powder') {
         let m = this.mounds[id];
         if (!m) { m = this.mounds[id] = new THREE.Mesh(MOUND_GEO, new THREE.MeshLambertMaterial({ color: s.color })); m.castShadow = true; m.receiveShadow = true; this.group.add(m); }
-        const rm = Math.min(0.8, 0.12 + 0.5 * Math.sqrt(a / 150)), k = Math.max(0.001, vis);
-        m.scale.set(rm * k * (1 + 0.6 * bl), rm * 0.5 * k * (1 - 0.5 * bl), rm * k * (1 + 0.6 * bl)); m.position.set(x, 0, z);   // 퍼지며 납작해져 하나의 덩어리로 m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
-      } else {
+        const rm = Math.min(0.8, 0.12 + 0.5 * Math.sqrt(a / 150)), tall = id === 'flour' ? 0.72 : 0.55;        // 밀가루는 수북하게
+        m.scale.set(rm * k * (1 + 0.6 * bl), rm * tall * k * (1 - 0.5 * bl), rm * k * (1 + 0.6 * bl)); m.position.set(x, 0, z); m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
+      } else {                                                       // 액체(우유): 바닥을 따라 불규칙하게 퍼지는 얇은 웅덩이
         let m = this.puddles[id];
-        if (!m) { m = this.puddles[id] = new THREE.Mesh(PUDDLE_GEO, new THREE.MeshLambertMaterial({ color: s.color, transparent: id === 'water', opacity: id === 'water' ? 0.6 : 1 })); m.receiveShadow = true; this.group.add(m); }
-        const rl = Math.min(0.95, 0.22 + 0.7 * Math.sqrt(a / 150)), k = Math.max(0.001, vis);
-        m.scale.set(rl * k * (1 + 0.4 * bl), 0.07 * (1 - 0.5 * bl), rl * k * (1 + 0.4 * bl)); m.position.set(x, 0.035 + 0.012 * e.order, z); m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
+        if (!m) { m = this.puddles[id] = new THREE.Mesh(BLOB_GEO, new THREE.MeshLambertMaterial({ color: s.color, transparent: true, opacity: 0.82, depthWrite: false })); m.renderOrder = 2; m.receiveShadow = true; this.group.add(m); }
+        const rl = Math.min(1.05, 0.15 + 0.75 * Math.sqrt(a / 60));
+        m.scale.set(rl * k * (1 + 0.4 * bl), 1, rl * k * (1 + 0.4 * bl)); m.position.set(x * 0.6, 0.025 + 0.004 * e.order, z * 0.6); m.material.color.copy(col); m.visible = vis > 0.02 && a > 0.5;
       }
     }
-    // 낙하 입자
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i]; p.vy -= 9 * dt; p.mesh.position.y += p.vy * dt;
-      if (p.mesh.position.y <= p.rest) { this.group.remove(p.mesh); this.particles.splice(i, 1); }
+  }
+  updateEgg(d, e, sep, vis, bl, dough) {
+    if (!this.egg) {
+      if (this.eggPending) return;
+      const yolk = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshStandardMaterial({ color: '#F2A91A', roughness: 0.35 })), white = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), new THREE.MeshLambertMaterial({ color: '#F8F5EC', transparent: true, opacity: 0.62, depthWrite: false }));
+      white.renderOrder = 6; this.group.add(yolk, white); this.egg = { yolk, white };
     }
-    // 액체 줄기
-    if (this.streamT > 0) {
-      this.streamT -= dt; this.stream.visible = true;
-      const top = 3.6, bottom = 0.15, h = top - bottom;
-      this.stream.scale.set(0.07, h, 0.07); this.stream.position.set(this.streamPos[0], bottom + h / 2, this.streamPos[1]);
-    } else this.stream.visible = false;
+    const { yolk, white } = this.egg, [x, z] = this.slot(e.order, sep), py = this.pileHeightAt(x, z), k = Math.max(0.001, vis);
+    yolk.position.set(x, py + 0.1 * k, z); yolk.scale.set(0.19 * k * (1 + 0.5 * bl), 0.16 * k * (1 - 0.5 * bl), 0.19 * k * (1 + 0.5 * bl));
+    white.position.set(x, py + 0.03, z); const w = 0.52 * k * (1 + 0.5 * bl); white.scale.set(w, 0.035 * k, w);
+    yolk.material.color.set('#F2A91A').lerp(dough, bl); white.material.color.set('#F8F5EC').lerp(dough, bl); yolk.visible = white.visible = vis > 0.02;
   }
 }

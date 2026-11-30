@@ -130,3 +130,9 @@ a.btn { display: inline-block; }
 #bottom { padding: 4px 10px calc(6px + var(--safe-b)); } .ing-grid { margin-bottom: 6px; gap: 6px; }
 .res-card input { border: 0; box-shadow: 0 0 0 1.5px #0000001f inset; background: #fff; }
 @media (max-height: 640px) { #title { font-size: 18px; } .ing.big { min-height: 56px; } .ing-grid.deco .ing { min-height: 48px; } .btn { min-height: 48px; } }
+
+/* ── 1단계: 재료 하나씩 넣기 (현재 재료 하나만 표시) ── */
+.ing-grid.single { grid-template-columns: 1fr; }
+.ing-grid.single .ing { flex-direction: row; justify-content: center; gap: 10px; min-height: 64px; font-size: 18px; font-weight: 800; }
+.ing-grid.single .ing .ic { font-size: 30px; }
+.ing:disabled { opacity: .5; }

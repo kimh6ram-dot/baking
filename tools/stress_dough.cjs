@@ -10,7 +10,7 @@ const shot = (p, n) => p.screenshot({ path: path.join(ROOT, 'screenshot', n + '.
   const b = await pw.chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })).newPage();
   p.on('pageerror', e => console.log('PAGEERR', e.message));
-  await p.goto(URL); await p.waitForTimeout(800); await p.click('#btn-start'); await p.waitForTimeout(1200);
+  await p.goto(URL); await p.waitForTimeout(800); await p.click('#btn-start'); await p.waitForTimeout(1200); await p.evaluate(() => __game.stage.debugFill(__game.ctx, 'plain'));
   await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await p.click('#btn-next'); await p.waitForTimeout(900);
 
   // 페이지 안에 하네스 설치

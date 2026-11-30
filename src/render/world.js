@@ -8,6 +8,7 @@ import { PathDots } from './pathDots.js';
 import { Oven } from './oven.js';
 import { DecorLayer } from './decor.js';
 import { CutterFx } from './cutter.js';
+import { IngredientFx } from './ingredientFx.js';
 
 export const BOARD_TOP = 0.12;
 export const BOWL_FLOOR = BOARD_TOP + 0.12;   // 볼 내부 바닥 월드 y
@@ -52,6 +53,9 @@ export class World {
     this.decor = new DecorLayer(this.dough);                         // 꾸미기(펜/토핑/가루)는 반죽의 자식 → 함께 이동·회전
     this.mixVisual = new MixVisual(); this.mixVisual.group.position.y = BOWL_FLOOR; scene.add(this.mixVisual.group);
     this.mixMode = true; this.doughY = BOWL_FLOOR + 0.01;
+    this.fx = new IngredientFx(this, BOWL_FLOOR);                    // 재료 투입 3D 연출(가루/계란/우유)
+    this.dough.pileFn = (x, z) => this.mixVisual.pileHeightAt(x, z);   // 버터 등이 쌓인 재료 위에 안착하도록
+    this.leanT = new THREE.Vector2();                                // 주걱 기울기 목표(이동 방향 반대로 손잡이가 처짐)
 
     // 도구
     this.spatula = createSpatula(); this.rollingPin = createRollingPin(); scene.add(this.spatula, this.rollingPin);
@@ -83,12 +87,14 @@ export class World {
     const towel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.07, 0.8), mat('#C7A397')); towel.position.set(3.9, 0.035, -2.3); towel.rotation.y = 0.4; scene.add(towel);
   }
   makeBowl() {
-    const pts = [[0, -0.12], [0.95, -0.12], [1.35, 0.05], [1.75, 0.55], [2.05, 1.25], [2.12, 1.6], [2.04, 1.62], [1.96, 1.3], [1.68, 0.72], [1.32, 0.22], [0.92, 0.04], [0, 0]].map(p => new THREE.Vector2(p[0], p[1]));
-    const glass = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), new THREE.MeshLambertMaterial({ color: '#CFE6E2', transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false }));
+    // 실제 유리 볼에 가까운 느낌: 바깥벽 + 안쪽벽을 하나의 프로파일(FrontSide)로 → 이중 렌더로 생기던 겹침선 제거. 매트한 연한 청록 + 두꺼운 테두리/바닥
+    const pts = [[0, -0.14], [0.95, -0.14], [1.35, 0.04], [1.75, 0.55], [2.05, 1.25], [2.12, 1.6], [2.04, 1.62], [1.97, 1.3], [1.68, 0.74], [1.32, 0.26], [0.92, 0.06], [0, 0.02]].map(p => new THREE.Vector2(p[0], p[1]));
+    const glass = new THREE.Mesh(new THREE.LatheGeometry(pts, 56), new THREE.MeshLambertMaterial({ color: '#D3E3E1', transparent: true, opacity: 0.2, side: THREE.FrontSide, depthWrite: false }));
     glass.renderOrder = 5;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.045, 8, 48), mat('#E8F4F1', { transparent: true, opacity: 0.7 }));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.06, 8, 56), new THREE.MeshLambertMaterial({ color: '#E4EFED', transparent: true, opacity: 0.5, depthWrite: false }));
     rim.rotation.x = Math.PI / 2; rim.position.y = 1.61; rim.renderOrder = 5;
-    const g = new THREE.Group(); g.add(glass, rim); return g;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.0, 0.16, 40), new THREE.MeshLambertMaterial({ color: '#C9DCD9', transparent: true, opacity: 0.32, depthWrite: false })); base.position.y = -0.06; base.renderOrder = 5;
+    const g = new THREE.Group(); g.add(glass, rim, base); return g;
   }
   // 단계별 월드 배치
   setLayout({ bowl, mix, tray, paper }) { this.bowlOn = bowl; this.mixMode = mix; this.tray.visible = !!tray; this.board.visible = !tray; this.paper.visible = !!paper && !tray; }
@@ -98,8 +104,12 @@ export class World {
     this.bowlX += ((this.bowlOn ? 0 : -9) - this.bowlX) * k; this.bowl.position.x = this.bowlX; this.bowl.visible = this.bowlX > -8.5;
     const ty = this.mixMode ? BOWL_FLOOR + 0.01 : (this.tray.visible ? BOARD_TOP + 0.1 : BOARD_TOP);
     this.doughY += (ty - this.doughY) * k; this.dough.group.position.y = this.doughY;
+    this.dough.swirl = this.mixVisual.swirl; this.fx.update(dt);
     this.dough.update(d, dt, time); this.decor.sync(d.decor); this.decor.update(dt); this.path.update(dt); this.cutterFx.update(dt, BOARD_TOP); this.updateContactShadow(d);
     this.mixVisual.group.visible = this.mixMode; this.mixVisual.update(d, dt, time);
+    // 믹싱 중엔 도마를 크게: 투명한 볼 너머로 도마의 뒤쪽 모서리(수평선)가 비치지 않게
+    const bx = this.mixMode ? 3.2 : 1, bz = this.mixMode ? 3.5 : 1; this.board.scale.x += (bx - this.board.scale.x) * k; this.board.scale.z += (bz - this.board.scale.z) * k;
+    if (this.spatula.visible) { const s = this.spatula, k2 = 1 - Math.exp(-10 * dt); s.rotation.x += (this.leanT.x - s.rotation.x) * k2; s.rotation.z += (this.leanT.y - s.rotation.z) * k2; }
     this.ovenLight.intensity += ((this.tray.visible ? (this.ovenOn ? 3.2 : 0.9) : 0) - this.ovenLight.intensity) * k;       // 오븐 밖에서는 주황 점광 없음
     // 오븐 안에서는 주방 조명을 낮추고 따뜻한 주황빛 위주로, 배경도 어둡게
     const inOven = this.tray.visible;
