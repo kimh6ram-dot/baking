@@ -98,7 +98,8 @@ export const shapeStage = {
   },
   cut(ctx, poly, id) {
     const d = ctx.state.dough, body = d.body;
-    const { topo, P } = buildCutout(poly, (x, z) => body.heightAt(x, z));
+    const hs = (x, z) => { let t = 0, n = 0; for (const [dx, dz] of [[0, 0], [0.09, 0], [-0.09, 0], [0, 0.09], [0, -0.09]]) { const h = body.heightAt(x + dx, z + dz); if (h > 0) { t += h; n++; } } return n ? t / n : -1; };       // 이웃 평균: 플레이어가 만든 반죽의 작은 요철이 빵 윗면 톱니로 번지지 않게
+    const { topo, P } = buildCutout(poly, hs);
     body.applyCut(d, topo, P);
     d.shape = id; d.shapeOutline = poly.map(p => [p[0], p[1]]); st.applied = true;
     const pts = resample(poly, 0.07).map(([x, z]) => new THREE.Vector3(x, BOARD_TOP + 0.05, z));

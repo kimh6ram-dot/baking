@@ -17,7 +17,7 @@ const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 
 const gi = x => (x + E) / PX - 0.5;                       // 월드 → 셀 좌표(셀 중심 기준)
 const cx = i => (i + 0.5) * PX - E;                       // 셀 → 월드
 const hexRGB = h => { const c = new THREE.Color(h); const o = c.getRGB({}, THREE.SRGBColorSpace); return [o.r, o.g, o.b]; };
-const C_FLOUR = hexRGB('#FBF4E2'), C_MILK = hexRGB('#FFFDF7'), C_DOUGH0 = hexRGB('#EFE3C2'), C_YOLK = hexRGB('#F5A00A'), C_YTINT = hexRGB('#F6B224'), C_BUTTER = hexRGB('#FBD95A');
+const C_FLOUR = hexRGB('#FBF4E2'), C_MILK = hexRGB('#F6F3E8'), C_DOUGH0 = hexRGB('#E8D6A6'), C_YOLK = hexRGB('#F5A00A'), C_YTINT = hexRGB('#F6B224'), C_BUTTER = hexRGB('#FBD95A');
 export const FIELDS = ['Fd', 'L', 'Dg', 'Yk', 'Cy', 'Cb', 'Cf'];
 const MOB = { Fd: 0.5, L: 1.0, Dg: 0.85, Yk: 0.7, Cy: 1.0, Cb: 1.0, Cf: 1.0 };      // 주걱에 얼마나 잘 밀리는가
 
@@ -31,13 +31,14 @@ export class MatField {
     const cv = this.canvas = document.createElement('canvas'); cv.width = cv.height = N; this.cx2 = cv.getContext('2d'); this.img = this.cx2.createImageData(N, N);
     const tex = this.tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter;
     const geo = this.geo = new THREE.PlaneGeometry(2 * E, 2 * E, GV, GV); geo.rotateX(-Math.PI / 2);
-    this.mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ map: tex, alphaTest: 0.5, specular: 0x2a241c, shininess: 26 }));
+    const bump = this.bump = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, 128, 128); for (let i = 0; i < 700; i++) { const r = 1.5 + Math.random() * 6, x = Math.random() * 128, y = Math.random() * 128, v = Math.random() < 0.5 ? 0 : 255; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${v},${v},${v},0.22)`); gr.addColorStop(1, `rgba(${v},${v},${v},0)`); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); } const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(7, 7); return t; })();
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ map: tex, bumpMap: bump, bumpScale: 0.8, alphaTest: 0.5, specular: 0x2a241c, shininess: 26 }));       // 표면 요철(반죽 결)이 흐려지지 않게 별도 디테일 맵
     this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.position.y = 0.003; parent.add(this.mesh);
     this.mode = 'bowl'; this.flavorColor = [0.6, 0.7, 0.4]; this.butter = []; this.mass0 = 0; this.stirred = false;
     this.stats = { M: 0, Fd: 0, L: 0, Dg: 0, Yk: 0, q: 0, even: 1, mix: 0, area: 0, thick: 0 }; this.statT = 0; this.dirty = true; this.t = 0; this.lump = 0; this.doughColor = [0.9, 0.85, 0.7]; this.mixProg = 0;
     this.bnd = { x0: 0, x1: 0, z0: 0, z1: 0 };
   }
-  reset() { for (const k of FIELDS) this[k].fill(0); this.S.fill(0); this.Ee.fill(0); this.Ev.fill(0); this.butter = []; this.mass0 = 0; this.stirred = false; this.mixProg = 0; this.dirty = true; this.stats.mix = 0; }
+  reset() { for (const k of FIELDS) this[k].fill(0); this.S.fill(0); this.Ee.fill(0); this.Ev.fill(0); this.butter = []; this.mass0 = 0; this.stirred = false; this.mixProg = 0; this.creep = 0; this.dirty = true; this.stats.mix = 0; }
 
   // ── 영역 ──
   inside(x, z) { return this.mode === 'bowl' ? Math.hypot(x, z) <= 1.55 : (Math.abs(x) <= 1.55 && Math.abs(z) <= 1.55); }
@@ -94,7 +95,7 @@ export class MatField {
     }
     for (const f of ks) this[f].set(T[f]);
     for (const b of this.butter) { const d = Math.hypot(b.x - px, b.z - pz); if (d < R) { let w = 1 - d / R; w = w * w * (3 - 2 * w); const [nx, nz] = this.clampPos(b.x + dx * w * 0.7, b.z + dz * w * 0.7); b.x = nx; b.z = nz; this.S[Math.round(gi(b.z)) * N + Math.round(gi(b.x))] = 1; } }
-    this.stirred = true; this.dirty = true;
+    this.stirred = true; this.dirty = true; if (this.mixProg > 0.9) this.creep = Math.min(0.2, (this.creep || 0) + 0.0015);      // 거의 다 섞인 뒤에는 계속 저으면 남은 가장자리 재료가 자연히 합쳐진다(끝없이 늘어지지 않게)
   }
 
   // ── 매 프레임: 흐름 · 젖음 · 노른자 터짐 · 버터 녹음 · 탄성 ──
@@ -119,16 +120,16 @@ export class MatField {
     for (let p = 0; p < this.n; p++) {
       const s = S[p]; if (s <= 0.01) continue; S[p] = s * Math.exp(-1.6 * dt);
       const f = Fd[p], l = L[p];
-      if (f > 1e-4 && l > 1e-4) { const t = Math.min(f, l / 0.8) * (1 - Math.exp(-1.6 * s * dt)); Fd[p] -= t; L[p] -= 0.8 * t; Dg[p] += 1.8 * t; }
+      if (f > 1e-4 && l > 1e-4) { const t = Math.min(f, l / 0.8) * (1 - Math.exp(-1.1 * s * dt)); Fd[p] -= t; L[p] -= 0.8 * t; Dg[p] += 1.8 * t; }
       if (Dg[p] > 0.02) {                                                          // 젖은 반죽은 닿은 액체/가루를 계속 빨아들이며 치대진다 (휘저은 곳만)
-        const a = L[p] * (1 - Math.exp(-1.6 * s * dt)), c = Fd[p] * (1 - Math.exp(-1.0 * s * dt)); L[p] -= a; Fd[p] -= c; Dg[p] += a + c;
+        const a = L[p] * (1 - Math.exp(-1.1 * s * dt)), c = Fd[p] * (1 - Math.exp(-0.65 * s * dt)); L[p] -= a; Fd[p] -= c; Dg[p] += a + c;
       }
       if (Yk[p] > 1e-4 && s > 0.25) { const b = Yk[p] * (1 - Math.exp(-5 * s * dt)); Yk[p] -= b; L[p] += b; Cy[p] += b; }       // 주걱에 닿은 노른자가 터져 주변에 섞인다
     }
     // 2.5) 마무리: 반죽이 어느 정도 만들어지면, 반죽 가까이에 남은 마른 가루는 반죽이 굴러가며 자연스럽게 흡수한다 (멀리 떨어진 가루는 그대로)
-    const gather = ss(0.65, 0.97, this.mixProg);
+    const gather = ss(0.58, 0.95, this.mixProg);
     if (gather > 0.01) {
-      const R = 2, k = 1 - Math.exp(-0.7 * gather * dt);
+      const R = 2, k = 1 - Math.exp(-0.6 * gather * dt);
       for (let j = R; j < N - R; j++) for (let i = R; i < N - R; i++) { const p = j * N + i; if (Fd[p] < 1e-4) continue; let near = 0; for (let dj = -R; dj <= R && !near; dj++) for (let di = -R; di <= R; di++) if (Dg[p + dj * N + di] > 0.05) { near = 1; break; } if (near) { const c = Fd[p] * k + Math.min(Fd[p], 0.002); Dg[p] += c; Fd[p] -= c; if (Fd[p] < 0) { Dg[p] += Fd[p]; Fd[p] = 0; } } }
     }
     // 3) 색 농도 섞임 (주걱이 휘저은 곳은 이웃과 색을 나눠 갖는다)
@@ -172,8 +173,8 @@ export class MatField {
       if (t > 0.05) { const v = clamp((Cy[p] + Cb[p]) / t * 3); tint[p] = v; mean += v; }
     }
     const M = sF + sL + sD + sY, cnt = Math.max(1, area); mean /= cnt; let dev = 0; for (let p = 0; p < this.n; p++) if (this.total(p) > 0.05) dev += Math.abs(tint[p] - mean); dev /= cnt;
-    const q = M > 1e-3 ? sD / M : 0, even = 1 - clamp(dev * 3.5), mix = this.stirred ? clamp((q / 0.87) * (0.96 + 0.04 * even)) : 0;
-    this.stats = { M, Fd: sF, L: sL, Dg: sD, Yk: sY, q, even, mix, area: area * AREA, thick: nT ? th / nT : 0 }; this.bnd = { x0, x1, z0, z1 }; this.mixProg = mix; return this.stats;
+    let q = M > 1e-3 ? sD / M : 0, even = 1 - clamp(dev * 3.5), mix = this.stirred ? clamp((q / 0.9) * (0.96 + 0.04 * even)) : 0;
+    if (mix > 0.9) mix = Math.min(1, mix + (this.creep || 0)); this.stats = { M, Fd: sF, L: sL, Dg: sD, Yk: sY, q, even, mix, area: area * AREA, thick: nT ? th / nT : 0 }; this.bnd = { x0, x1, z0, z1 }; this.mixProg = mix; return this.stats;
   }
   thicknessCm() { return this.stats.thick * 5; }
 
@@ -203,15 +204,22 @@ export class MatField {
     this.dirty = true; return removed;
   }
   // 반죽 잡고 끌기: 잡은 지점 주변의 반죽이 이동 방향으로 끌려온다 (점성 있게 일부 따라오고 가장자리가 늘어남)
-  drag(px, pz, mx, mz, R = 0.55) { this.blur(this.Dg, 0.1); this.push(px, pz, mx, mz, { R, gain: 0.5, only: ['Dg', 'Cy', 'Cb', 'Cf', 'L', 'Fd', 'Yk'], kdisp: 1.0, stir: 0.3 }); for (let q = 0; q < 1; q++) { const ri = Math.ceil(R / PX), ci = Math.round(gi(px + mx)), cj = Math.round(gi(pz + mz)); for (let j = Math.max(0, cj - ri); j <= Math.min(N - 1, cj + ri); j++) for (let i = Math.max(0, ci - ri); i <= Math.min(N - 1, ci + ri); i++) { const d = Math.hypot(cx(i) - px - mx, cx(j) - pz - mz); if (d < R) { const p = j * N + i; this.Ee[p] = clamp(this.Ee[p] + 0.004 * (1 - d / R), -0.2, 0.2); } } } }
+  // 반죽 잡고 끌기: "잡은 부분(핵심, 작은 반경)"이 마우스를 강하게 따라오고, 주변 반죽은 점성으로 약하게·뒤늦게 딸려온다. 그 밖의 반죽은 움직이지 않는다(전체가 한꺼번에 밀리거나 번지지 않음).
+  drag(px, pz, mx, mz) {
+    const only = ['Dg', 'Cy', 'Cb', 'Cf', 'L', 'Fd', 'Yk'];
+    this.push(px, pz, mx, mz, { R: 0.34, gain: 0.88, only, kdisp: 1.0, stir: 0.2 });
+    this.push(px, pz, mx * 0.55, mz * 0.55, { R: 0.52, gain: 0.13, only: ['Dg'], kdisp: 0.9, stir: 0.05 });
+    const ri = Math.ceil(0.22 / PX), ci = Math.round(gi(px + mx)), cj = Math.round(gi(pz + mz));
+    for (let j = Math.max(0, cj - ri); j <= Math.min(N - 1, cj + ri); j++) for (let i = Math.max(0, ci - ri); i <= Math.min(N - 1, ci + ri); i++) { const d = Math.hypot(cx(i) - px - mx, cx(j) - pz - mz); if (d < 0.22) { const p = j * N + i; if (this.Dg[p] > 0.06) this.Ee[p] = clamp(this.Ee[p] + 0.004 * (1 - d / 0.22), -0.2, 0.2); } }
+  }
   // 밀대: 가로 선분(길이 2*halfL) 아래의 반죽을 gMin 까지 누르고, 눌린 질량은 진행 방향(앞쪽)으로 밀려나 면적이 늘어난다 (보존)
-  roll(cxp, czp, dz, halfL = 1.1, gMin = 0.24, hw = 0.14) {
-    const sgn = dz >= 0 ? 1 : -1, ci = Math.round(gi(cxp)), cj = Math.round(gi(czp)), ri = Math.ceil(halfL / PX), rj = Math.ceil((hw + 0.1) / PX); let any = 0;
+  roll(cxp, czp, dz, halfL = 1.1, gMin = 0.24, hw = 0.12) {
+    const sgn = dz >= 0 ? 1 : -1, ci = Math.round(gi(cxp)), cj = Math.round(gi(czp)), ri = Math.ceil(halfL / PX), rj = Math.ceil((hw + 0.08) / PX), nz = (x, z) => Math.sin(x * 6.1 + z * 3.3) * 0.5 + Math.sin(z * 8.7 - x * 4.1 + 1.7) * 0.5; let any = 0;
     for (let j = Math.max(1, cj - rj); j <= Math.min(N - 2, cj + rj); j++) for (let i = Math.max(1, ci - ri); i <= Math.min(N - 2, ci + ri); i++) {
       const x = cx(i), z = cx(j), u = Math.abs(x - cxp), v = Math.abs(z - czp); if (u > halfL) continue;
-      const w = (1 - ss(halfL - 0.25, halfL, u)) * (1 - ss(hw * 0.5, hw + 0.1, v)), p = j * N + i, h = this.Dg[p]; if (w <= 0 || h <= gMin) continue;
-      const dy = (h - gMin) * w * clamp(Math.abs(dz) * 6, 0.1, 0.8); this.Dg[p] -= dy; any += dy;
-      const lat = (x - cxp) / halfL; this.splat(this.Dg, x + lat * 0.05, z + sgn * (0.26 + 0.1 * (1 - w)), dy * 0.85); this.splat(this.Dg, x + (lat >= 0 ? 1 : -1) * 0.12, z, dy * 0.15);
+      const w = (1 - ss(halfL - 0.25, halfL, u)) * (1 - ss(hw * 0.6, hw + 0.08, v)), p = j * N + i, h = this.Dg[p], tgt = gMin * (1 + 0.28 * nz(x, z)); if (w <= 0 || h <= tgt) continue;      // 목표 두께에 위치별 변화 → 균일한 판이 되지 않음
+      const dy = (h - tgt) * w * clamp(Math.abs(dz) * 2.4, 0.04, 0.22); this.Dg[p] -= dy; any += dy;                                       // 한 번 지나가면 조금씩만 얇아진다(여러 번 밀어야 펴짐)
+      const lat = (x - cxp) / halfL, fo = 0.2 + 0.2 * (0.5 + 0.5 * nz(x * 1.7, z * 1.3)); this.splat(this.Dg, x + lat * 0.07, z + sgn * fo, dy * 0.72); this.splat(this.Dg, x + (lat >= 0 ? 1 : -1) * (0.1 + 0.08 * (0.5 + 0.5 * nz(z, x))), z + sgn * 0.05, dy * 0.28);      // 눌린 반죽은 진행 방향·바깥으로 불규칙하게 퍼진다
     }
     this.dirty = true; return any;
   }
@@ -241,7 +249,7 @@ export class MatField {
       let r = (f * C_FLOUR[0] + l * C_MILK[0] + g * cdo[0] + y * C_YOLK[0]) / t, gg = (f * C_FLOUR[1] + l * C_MILK[1] + g * cdo[1] + y * C_YOLK[1]) / t, b = (f * C_FLOUR[2] + l * C_MILK[2] + g * cdo[2] + y * C_YOLK[2]) / t;
       const ty = Math.min(0.8, Cy[p] / t * 2.4), tb = Math.min(0.7, Cb[p] / t * 2.2), tf = Math.min(0.92, Cf[p] / t * 3);
       r += (C_YTINT[0] - r) * ty; gg += (C_YTINT[1] - gg) * ty; b += (C_YTINT[2] - b) * ty; r += (C_BUTTER[0] - r) * tb; gg += (C_BUTTER[1] - gg) * tb; b += (C_BUTTER[2] - b) * tb; r += (fc[0] - r) * tf * (1 - 0.5 * ev); gg += (fc[1] - gg) * tf * (1 - 0.5 * ev); b += (fc[2] - b) * tf * (1 - 0.5 * ev);
-      const k = this.grain[p]; px[o] = clamp(r * k) * 255; px[o + 1] = clamp(gg * k) * 255; px[o + 2] = clamp(b * k) * 255; px[o + 3] = ss(0.012, 0.045, t) * 255;
+      const k = this.grain[p]; px[o] = clamp(r * k) * 255; px[o + 1] = clamp(gg * k) * 255; px[o + 2] = clamp(b * k) * 255; px[o + 3] = ss(0.022, 0.05, t) * 255;
     }
     this.cx2.putImageData(this.img, 0, 0); this.tex.needsUpdate = true;
     const pos = this.geo.attributes.position, lump = this.lump;

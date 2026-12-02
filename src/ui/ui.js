@@ -49,6 +49,12 @@ export class UI {
     const t = this.el.toast; t.textContent = msg; t.classList.add('show');
     clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => t.classList.remove('show'), 1500);
   }
+  // 굽기 완료 알림: 중앙 팝업 (약 1.8초, 한 번)
+  popBake() {
+    const el = document.getElementById('bake-pop'); if (!el) return; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    clearTimeout(this.popTimer); this.popTimer = setTimeout(() => el.classList.remove('show'), 1900);
+  }
+  hideBakePop() { const el = document.getElementById('bake-pop'); if (el) el.classList.remove('show'); clearTimeout(this.popTimer); }
   showIntro(on) { this.el.intro.classList.toggle('hidden', !on); this.el.app.classList.toggle('in-intro', on); }
   showResult(on) { this.el.result.classList.toggle('hidden', !on); this.el.app.classList.toggle('in-result', on); }
 }

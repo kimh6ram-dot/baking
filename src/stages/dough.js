@@ -59,9 +59,9 @@ export const doughStage = {
     const prog = clamp((rs.init - d.rollCm) / Math.max(0.5, rs.init - 1.2)); d.roll = prog;
     ctx.engine.view.fitW = 3.6 + 2.4 * clamp(prog + f.stats.area / 6);   // 펼칠수록 화면이 넓어진다
     if (T.tool === 'hand' && kn.down && kn.pos) {                    // 잡은 채 멈춰 있으면 손가락이 반죽을 누른다
-      kn.still += dt; if (kn.still > 0.12) { f.press(kn.pos.x, kn.pos.z, 0.36, 1.2 + 1.2 * d.params.softness, dt); d.knead = clamp(d.knead + dt * 0.02); }
+      kn.still += dt; if (kn.still > 0.12) { f.press(kn.pos.x, kn.pos.z, 0.3, 1.2 + 1.2 * d.params.softness, dt); d.knead = clamp(d.knead + dt * 0.02); }
     }
-    if (d.knead > 0.02) f.smoothDough(0.03 * d.knead * Math.min(1, dt * 20));       // 치댈수록 표면이 매끈하고 고르게 (외곽선은 유지)
+    if (d.knead > 0.02) f.smoothDough(0.012 * d.knead * Math.min(1, dt * 20));       // 치댈수록 표면이 매끈하고 고르게 (외곽선은 유지)
   },
 
   pointer: {

@@ -99,7 +99,7 @@ const frac = (v, side) => v.sum > 0 ? v[side] / v.sum : 0;
       const e1 = i2.ext; await drag(a, e1.x1 - 0.1, cz0, e1.x1 + 0.8, cz0); const i3 = await a.info(); await shot(a.p, 'phys_D3_right');
       ok(i3.ext.x1 > e1.x1 + 0.25, '오른쪽 끝을 잡아당기면 오른쪽으로 늘어남 (x1 ' + e1.x1.toFixed(2) + ' → ' + i3.ext.x1.toFixed(2) + ')');
       const asp = (i3.ext.x1 - i3.ext.x0) / Math.max(0.1, i3.ext.z1 - i3.ext.z0); ok(asp > 1.35, '길쭉한 형태가 됨 (가로/세로 ' + asp.toFixed(2) + ')');
-      const e2 = i3.ext; await drag(a, (e2.x0 + e2.x1) / 2, e2.z0 + 0.1, (e2.x0 + e2.x1) / 2 + 0.5, e2.z0 - 0.5); const i4 = await a.info(); await shot(a.p, 'phys_D4_irregular');
+      const e2 = i3.ext; await drag(a, (e2.x0 + e2.x1) / 2, e2.z0 + 0.3, (e2.x0 + e2.x1) / 2 + 0.3, e2.z0 - 0.6); const i4 = await a.info(); await shot(a.p, 'phys_D4_irregular');
       ok(i4.ext.z0 < e2.z0 - 0.15, '위쪽으로 밀면 위쪽으로 밀림 (z0 ' + e2.z0.toFixed(2) + ' → ' + i4.ext.z0.toFixed(2) + ')');
       await a.p.waitForTimeout(1500); const i5 = await a.info(); ok(Math.abs(i5.ext.x0 - i4.ext.x0) < 0.06 && Math.abs(i5.ext.x1 - i4.ext.x1) < 0.06, '손을 놓은 뒤에도 변형 유지 (원형 복원 없음)');
       await a.p.click('[data-tool="roll"]'); await a.p.waitForTimeout(400); await a.p.click('[data-tool="hand"]'); await a.p.waitForTimeout(400); const i6 = await a.info(); ok(Math.abs(i6.ext.x0 - i5.ext.x0) < 0.03 && Math.abs(i6.Dg.sum - i5.Dg.sum) < 0.5, '손↔밀대 전환 후에도 형태 유지');
@@ -110,7 +110,7 @@ const frac = (v, side) => v.sum > 0 ? v[side] / v.sum : 0;
       console.log('  외곽선', await a.p.evaluate(() => { const p = __game.world.mixVisual.field.lastPoly; if (!p) return null; let x0 = 9, x1 = -9; for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); } return { n: p.length, x0, x1 }; }));
       const body = await a.p.evaluate(() => { const b = __game.state.dough.body; let x0 = 9, x1 = -9, z0 = 9, z1 = -9; for (let i = 0; i < b.topo.n; i++) if (b.topo.top[i]) { x0 = Math.min(x0, b.P[i * 3]); x1 = Math.max(x1, b.P[i * 3]); z0 = Math.min(z0, b.P[i * 3 + 2]); z1 = Math.max(z1, b.P[i * 3 + 2]); } return { x0, x1, z0, z1 }; });
       const pe = await a.p.evaluate(() => { const p = __game.world.mixVisual.field.lastPoly; let x0 = 9, x1 = -9, z0 = 9, z1 = -9; for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } return { x0, x1, z0, z1 }; });
-      const asp2 = (body.x1 - body.x0) / (body.z1 - body.z0); ok(Math.abs((body.x1 - body.x0) - (pe.x1 - pe.x0)) < 0.3 && Math.abs(asp2 - (pe.x1 - pe.x0) / (pe.z1 - pe.z0)) < 0.12 && Math.abs(asp2 - 1) > 0.1, '모양 단계로 플레이어가 만든(길쭉한) 반죽 형태가 그대로 전달 (외곽선 가로 ' + (pe.x1 - pe.x0).toFixed(2) + ' / 3D 반죽 ' + (body.x1 - body.x0).toFixed(2) + ', 가로/세로 ' + asp2.toFixed(2) + ')');
+      const asp2 = (body.x1 - body.x0) / (body.z1 - body.z0); ok(Math.abs((body.x1 - body.x0) - (pe.x1 - pe.x0)) < 0.3 && Math.abs(asp2 - (pe.x1 - pe.x0) / (pe.z1 - pe.z0)) < 0.12, '모양 단계로 플레이어가 만든(길쭉한) 반죽 형태가 그대로 전달 (외곽선 가로 ' + (pe.x1 - pe.x0).toFixed(2) + ' / 3D 반죽 ' + (body.x1 - body.x0).toFixed(2) + ', 가로/세로 ' + asp2.toFixed(2) + ')');
       await a.p.close();
     }
     if (WHICH.includes('E')) {

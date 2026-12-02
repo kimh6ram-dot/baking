@@ -36,17 +36,17 @@ function smoothPath(p, iters) {            // 끝점은 고정, 3점 가중 평�
 
 // ───────── 생크림: 별 깍지로 짠 크림 ─────────
 //  단면 = 8개의 둥근 골(별 모양), 경로를 따라 나선형으로 비틀려 세로 굴곡이 생긴다. 두께는 점마다 달라지고 끝은 뾰족하게 모인다.
-const CREAM_K = 8, CREAM_M = 40;
+const CREAM_K = 7, CREAM_M = 44;
 function starTube(C, Rr, twistPer = 1.7) {
   const n = C.length, M = CREAM_M, T = [], Nn = [], Bn = [];
   for (let i = 0; i < n; i++) { const t = new THREE.Vector3().subVectors(C[Math.min(n - 1, i + 1)], C[Math.max(0, i - 1)]); if (t.lengthSq() < 1e-10) t.set(0, 1, 0); T.push(t.normalize()); }
   let nv = Math.abs(T[0].y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0); nv = nv.sub(T[0].clone().multiplyScalar(nv.dot(T[0]))).normalize();
   for (let i = 0; i < n; i++) { nv = nv.sub(T[i].clone().multiplyScalar(nv.dot(T[i]))); if (nv.lengthSq() < 1e-8) nv.set(1, 0, 0); nv.normalize(); Nn.push(nv.clone()); Bn.push(new THREE.Vector3().crossVectors(T[i], nv)); }
-  const pos = new Float32Array((n * M + 2) * 3), col = new Float32Array((n * M + 2) * 3), cHi = new THREE.Color('#FFF6E2'), cLo = new THREE.Color('#EEDCB8'), cc = new THREE.Color(); let s = 0;
+  const pos = new Float32Array((n * M + 2) * 3), col = new Float32Array((n * M + 2) * 3), cHi = new THREE.Color('#FFF4DC'), cLo = new THREE.Color('#F2E3C2'), cc = new THREE.Color(); let s = 0;
   for (let i = 0; i < n; i++) {
     if (i) s += C[i].distanceTo(C[i - 1]);
     for (let j = 0; j < M; j++) {
-      const th = j / M * Math.PI * 2, ph = CREAM_K * th + s * twistPer * 6, rib = Math.cos(ph), r = Rr[i] * (1 + 0.17 * rib - 0.04 * Math.cos(2 * ph)), o = (i * M + j) * 3, c = Math.cos(th) * r, sn = Math.sin(th) * r;
+      const th = j / M * Math.PI * 2, ph = CREAM_K * th + s * twistPer * 6, rib = Math.cos(ph), r = Rr[i] * (1 + 0.085 * rib - 0.02 * Math.cos(2 * ph)), o = (i * M + j) * 3, c = Math.cos(th) * r, sn = Math.sin(th) * r;
       pos[o] = C[i].x + Nn[i].x * c + Bn[i].x * sn; pos[o + 1] = C[i].y + Nn[i].y * c + Bn[i].y * sn; pos[o + 2] = C[i].z + Nn[i].z * c + Bn[i].z * sn;
       cc.copy(cLo).lerp(cHi, 0.5 + 0.5 * rib); col[o] = cc.r; col[o + 1] = cc.g; col[o + 2] = cc.b;
     }
@@ -58,12 +58,16 @@ function starTube(C, Rr, twistPer = 1.7) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 let _creamMat = null;
-const creamMat = () => _creamMat || (_creamMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0, emissive: '#3b2f1d', emissiveIntensity: 0.28 }));
+const creamMat = () => _creamMat || (_creamMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0, clearcoat: 0.14, clearcoatRoughness: 0.55, emissive: '#3b2f1d', emissiveIntensity: 0.22 }));
 // 한 번 누르기/길게 누르기: 위로 쌓이며 층이 겹치고 끝이 뾰족한 도폴(소용돌이 모양). k 가 클수록(오래 누를수록) 높고 풍성하다.
 function creamDollop(p, nrm, k) {
-  const R = CREAM_R * (0.95 + 0.3 * (k - 1)), H = CREAM_R * (1.5 + 3.2 * (k - 1)), steps = 18, C = [], Rr = [], up = nrm.clone().normalize(), side = new THREE.Vector3(1, 0, 0).sub(up.clone().multiplyScalar(up.x)).normalize();
-  for (let j = 0; j <= steps; j++) { const t = j / steps; C.push(p.clone().addScaledVector(up, R * 0.4 + H * t).addScaledVector(side, R * 0.45 * t * t * t)); Rr.push(Math.max(0.004, R * Math.pow(Math.max(0, 1 - Math.pow(t, 1.2) * 0.96), 0.85) * (1 + 0.11 * Math.sin(t * 17)))); }
-  return starTube(C, Rr, 2.2);
+  const R = CREAM_R * (1.15 + 0.4 * (k - 1)), H = CREAM_R * (1.5 + 2.6 * (k - 1)), steps = 22, C = [], Rr = [], up = nrm.clone().normalize(), side = new THREE.Vector3(1, 0, 0).sub(up.clone().multiplyScalar(up.x)).normalize();
+  for (let j = 0; j <= steps; j++) {
+    const t = j / steps, tip = Math.max(0, (t - 0.62) / 0.38);                                   // 아래 62% 는 풍성한 몸통(넓고 안정적), 위 38% 에서만 짧고 두툼하게 좁아진다
+    C.push(p.clone().addScaledVector(up, R * 0.35 + H * t).addScaledVector(side, R * 0.3 * tip * tip));
+    Rr.push(Math.max(0.02, R * (1.12 - 0.12 * t) * (1 - 0.82 * Math.pow(tip, 1.5)) * (1 + 0.07 * Math.sin(t * 15))));       // 층이 겹친 듯한 완만한 단(段)
+  }
+  return starTube(C, Rr, 1.5);
 }
 // 드래그: 경로를 따라 두께(k)가 달라지는 별 단면 튜브. 끝은 위로 말리며 뾰족하게 모인다.
 function creamRibbon(pts) {
@@ -73,7 +77,7 @@ function creamRibbon(pts) {
   let C = S.map(q => q.p.clone().addScaledVector(q.n, CREAM_R * q.k * 0.5)); const Rr = S.map(q => CREAM_R * q.k);
   for (let it = 0; it < 2; it++) C = C.map((c, i) => (i && i < C.length - 1) ? C[i - 1].clone().add(C[i + 1]).addScaledVector(c, 2).multiplyScalar(0.25) : c);
   const m = C.length, dir = C[m - 1].clone().sub(C[Math.max(0, m - 3)]).normalize(), nl = S[m - 1].n, rl = Rr[m - 1];
-  for (const [f, rf, lift] of [[0.5, 0.62, 0.3], [0.9, 0.3, 0.7], [1.1, 0.07, 0.95]]) { C.push(C[m - 1].clone().addScaledVector(dir, rl * f * 0.6).addScaledVector(nl, rl * lift)); Rr.push(rl * rf); }     // 끝: 뾰족하게
+  for (const [f, rf, lift] of [[0.45, 0.82, 0.22], [0.9, 0.52, 0.5], [1.15, 0.2, 0.7]]) { C.push(C[m - 1].clone().addScaledVector(dir, rl * f * 0.6).addScaledVector(nl, rl * lift)); Rr.push(rl * rf); }     // 끝: 뾰족하게
   return starTube(C, Rr, 1.7);
 }
 

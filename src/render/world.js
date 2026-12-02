@@ -77,8 +77,8 @@ export class World {
     m.rotation.x = -Math.PI / 2; m.renderOrder = 1; m.visible = false; scene.add(m); return m;
   }
   updateContactShadow(d) {
-    const b = d.body, c = this.contact; if (!b && !this.mixMode && this.mixVisual.field.stats.area > 0.2) { const q = this.mixVisual.field.bnd; c.visible = true; c.position.set((q.x0 + q.x1) / 2, BOARD_TOP + 0.004, (q.z0 + q.z1) / 2); c.scale.set((q.x1 - q.x0) * 1.22 + 0.3, (q.z1 - q.z0) * 1.22 + 0.3, 1); return; }       // 반죽하기: 높이장 범위 기준
-    if (!b || this.mixMode) { c.visible = false; return; }
+    const b = d.body, c = this.contact; if (!b && !this.mixMode && this.mixVisual.field.stats.area > 0.2) { const q = this.mixVisual.field.bnd; c.visible = true; c.material.opacity = 0.55; c.position.set((q.x0 + q.x1) / 2, BOARD_TOP + 0.004, (q.z0 + q.z1) / 2); c.scale.set((q.x1 - q.x0) * 1.06 + 0.14, (q.z1 - q.z0) * 1.06 + 0.14, 1); return; }       // 반죽하기: 번지는 연기처럼 보이지 않게 작고 옅게       // 반죽하기: 높이장 범위 기준
+    if (!b || this.mixMode) { c.visible = false; return; } c.material.opacity = 1;
     const P = b.P, top = b.topo.top; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let i = 0, n = b.topo.n; i < n; i++) if (top[i]) { const x = P[i * 3], z = P[i * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
     const ty = this.tray.visible ? BOARD_TOP + 0.1 : BOARD_TOP;

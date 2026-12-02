@@ -207,7 +207,7 @@ export const mixStage = {
       if (d.params.total === 0) return;
       const mvv = w.mixVisual, f = mvv.field, touching = inBowl && (mvv.contactAt(p.x, p.z) || mvv.contactAt(prev.x, prev.z));     // 재료에 실제로 닿은 이동만 인정(공중·볼 밖·빈 바닥은 무효)
       if (!touching) return;
-      f.push(p.x, p.z, dx, dz, { R: 0.45, gain: 0.55 });                                      // 접촉한 재료만 이동 방향으로 밀린다(보존 이송)
+      f.push(p.x, p.z, dx, dz, { R: 0.45, gain: 0.7 });                                      // 접촉한 재료만 이동 방향으로 밀린다(보존 이송)
       if (!d.mixed) d.mix = Math.max(d.mix, 0.03);
     },
     up(ctx, e) {

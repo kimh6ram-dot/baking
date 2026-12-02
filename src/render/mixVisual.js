@@ -19,7 +19,7 @@ export class MixVisual {
     f.update(d, dt); this.statT -= dt;
     if (this.statT <= 0) { this.statT = 0.15; f.computeStats(d.params.color); }
     const cc = new THREE.Color(d.params.color[0], d.params.color[1], d.params.color[2]).getRGB({}, THREE.SRGBColorSpace);
-    f.lump = d.mixed ? 0.02 * (1 - clamp(d.knead || 0)) : 0;               // 덜 치댄 반죽은 표면이 울퉁불퉁
+    f.lump = d.mixed ? 0.006 + 0.016 * (1 - clamp(d.knead || 0)) : 0;               // 덜 치댄 반죽은 표면이 울퉁불퉁
     f.render([cc.r, cc.g, cc.b], d.mixed ? 1 : ss(0.25, 0.95, d.mix));
   }
 }
