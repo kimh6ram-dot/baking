@@ -135,7 +135,7 @@ class MilkStream {
     this.mesh.visible = true;
     const A = this.anchor, V0 = 0.7, G = 7, N = this.N, R = this.R, P = this.pts, LAG = 0.06, CAP = 0.45;
     let lx = -this.vel.x * LAG, lz = -this.vel.y * LAG; const ll = Math.hypot(lx, lz); if (ll > CAP) { lx *= CAP / ll; lz *= CAP / ll; }     // 휨의 최대 기울기 제한 (낙하 시간에 선형)
-    const xy = (tau) => { let x = A.x + V0 * tau + lx * tau, z = A.z + lz * tau; const rr = Math.hypot(x, z); if (rr > 1.45) { x *= 1.45 / rr; z *= 1.45 / rr; } return [x, z]; };
+    const xy = (tau) => { let x = A.x + V0 * tau + lx * tau, z = A.z + lz * tau; const rr = Math.hypot(x, z); if (rr > 1.38) { x *= 1.38 / rr; z *= 1.38 / rr; } return [x, z]; };
     const fall = tau => A.y - 0.5 * G * tau * tau;
     let T = 0.12; for (let it = 0; it < 6; it++) { const [x, z] = xy(T); const ly = landY(x, z), nT = Math.sqrt(2 * Math.max(0.05, A.y - ly) / G); T = T * 0.4 + nT * 0.6; }    // 낙하 시간 = 닿는 높이까지(쌓인 재료/액체 표면)
     for (let i = 0; i <= N; i++) {
@@ -179,7 +179,7 @@ export class IngredientFx {
     this.parts.update(dtc, (x, z) => this.pile(x, z) + 0.01, (x, y, z, i) => this.onPartLand(x, z, this.parts.tag[i], this.parts.mass[i]));
   }
   // 입자가 실제로 닿은 위치의 셀에 질량을 더한다 (중앙으로 모이지 않음)
-  onPartLand(x, z, tag, mass) { const fld = this.world.mixVisual.field; if (tag === 1) fld.addFlour(x, z, mass); else if (tag === 2) fld.addFlour(x, z, mass, true); }
+  onPartLand(x, z, tag, mass) { if (Math.hypot(x, z) > 1.98) return; const fld = this.world.mixVisual.field; if (tag === 1) fld.addFlour(x, z, mass); else if (tag === 2) fld.addFlour(x, z, mass, true); }
   dispose(obj) { this.group.remove(obj); obj.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose && o.material.dispose(); } }); }
 
   // ── 밀가루 / 분말(맛) ──

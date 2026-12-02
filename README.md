@@ -100,3 +100,8 @@ npm run deploy    # 빌드 후 dist 를 gh-pages 브랜치로 푸시 (Pages 갱�
 - **생크림**: 별 단면 튜브/도폴(`decor.js` starTube), 누르기·길게·드래그·크림 위 쌓기. 펜·짤주머니는 화면 기준 우상단으로 기울여 시야 확보.
 - **계란**: 지그재그 파단 껍데기 2종 + 균열 진행.  **맛별 구움색**: 맛마다 독립 팔레트(`FLAVOR_PAL`).
 - QA: `qa_physics.cjs`(A~E) · `qa_flow.cjs` · `qa_cream.cjs` · `qa_pen.cjs` · `qa_egg.cjs` · `qa_flavors.cjs` · `qa_bread.cjs` · `qa_milk.cjs` · `qa_hold.cjs`.
+
+## 2026-12-02 (4차) 아이싱 스패출러 · PC 반응형
+- **스패출러**(`src/render/icing.js`): 빵 윗면 높이맵 위의 크림 두께 높이장(80×80). 짜 놓은 크림은 스패출러가 닿으면 부피가 두께 질량으로 옮겨지고, 칼날은 지나간 자리에 얇은 한 겹(THIN)만 남기며 남는 크림을 싣고 가다 앞쪽에 쌓는다(보존, 가장자리 밖은 흘러내림). 결은 범프 캔버스에 진행 방향 선으로 기록. 되돌리기=`undoIcing`(스냅샷+흡수한 크림 복원).
+- **PC 반응형**: `style.css` 하단 미디어쿼리(≥1024px & landscape), 카메라는 aspect·거리로 대응(`engine.js`). 검수 `tools/qa_responsive.cjs`.
+- QA: `qa_spatula.cjs`

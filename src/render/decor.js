@@ -5,6 +5,7 @@
 // 모든 것이 dough.group 의 자식이라 빵과 함께 회전/이동한다. 데이터(d.decor)는 반죽 데이터와 함께 저장된다.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { IcingLayer } from './icing.js';
 
 export const PENS = {
   choco: { name: '초콜릿 펜', color: '#3A2113' },
@@ -12,6 +13,7 @@ export const PENS = {
   strawberryPen: { name: '딸기 펜', color: '#F28CA5' },
   matchaPen: { name: '말차 펜', color: '#8DB85C' },
   cream: { name: '생크림', color: '#FFF3DA' },
+  spatula: { name: '스패출러', color: '#C8CDD6' },
 };
 export const CREAM_R = 0.11;          // 생크림 기본 반지름 (펜 0.045 보다 훨씬 두껍다)
 export const PEN_R = 0.045;
@@ -143,7 +145,28 @@ export class DecorLayer {
     for (const m of [this.sprMesh, this.sugMesh]) { m.count = 0; m.frustumCulled = false; m.castShadow = false; this.group.add(m); }
     this.sprMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPRINKLE * 3), 3);
     this.dustSig = '';
-    this.bag = this.makeBag(); this.cbag = this.makeCreamBag();
+    this.bag = this.makeBag(); this.cbag = this.makeCreamBag(); this.sbag = this.makeSpatula(); this.icing = new IcingLayer(this.group);
+  }
+  // 아이싱 스패출러: 길고 납작한 스테인리스 헤드(끝이 둥글다) + 어두운 나무 손잡이. 끝(원점)이 접촉점, 몸통은 +Y 방향.
+  makeSpatula() {
+    const g = new THREE.Group(); g.visible = false; const W = 0.2, L = 0.74;
+    const sh = new THREE.Shape(); sh.moveTo(-W / 2, W / 2); sh.absarc(0, W / 2, W / 2, Math.PI, Math.PI * 2, false); sh.lineTo(W / 2 * 0.86, L); sh.lineTo(-W / 2 * 0.86, L); sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.014, bevelEnabled: false }); geo.translate(0, 0, -0.007);
+    const steel = new THREE.MeshStandardMaterial({ color: '#E8ECF2', roughness: 0.28, metalness: 0.12, emissive: '#3a4048', emissiveIntensity: 0.3 }), wood = new THREE.MeshStandardMaterial({ color: '#4A2C1A', roughness: 0.6 });
+    const blade = new THREE.Mesh(geo, steel), neck = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, 0.16, 8), steel); neck.position.y = L + 0.07;
+    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.04, 0.07, 10), steel); ferrule.position.y = L + 0.17;
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.44, 12), wood); handle.position.y = L + 0.42; const cap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), wood); cap.position.y = L + 0.64;
+    g.add(blade, neck, ferrule, handle, cap); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); this.group.add(g);
+    return { g, target: new THREE.Vector3(), qt: new THREE.Quaternion(), shown: false };
+  }
+  // 스패출러: 칼날 면이 빵(크림) 표면과 평행하도록 눕히고, 몸통은 화면 우상단 바깥으로 낮게 뻗는다(그리는 곳을 가리지 않음)
+  showSpatula(p, n, cam, lift = 0) {
+    for (const o of [this.bag, this.cbag]) { o.shown = false; o.g.visible = false; }
+    const b = this.sbag; b.target.copy(p).addScaledVector(n, 0.012 + lift);
+    const ax = this.bagAxis(p, n, cam, true).clone(); b.qt.setFromUnitVectors(UP, ax);
+    const zc = new THREE.Vector3(0, 0, 1).applyQuaternion(b.qt), want = n.clone().addScaledVector(ax, -n.dot(ax)).normalize();                // 칼날 납작한 면의 법선 → 표면 법선
+    const ang = Math.atan2(new THREE.Vector3().crossVectors(zc, want).dot(ax), zc.dot(want)); b.qt.premultiply(new THREE.Quaternion().setFromAxisAngle(ax, ang));
+    if (!b.shown) { b.g.position.copy(b.target); b.g.quaternion.copy(b.qt); b.shown = true; b.g.visible = true; }
   }
   // 생크림 짤주머니: 아이보리 주머니 + 은색 별 모양 깍지 (끝이 접촉점)
   makeCreamBag() {
@@ -169,30 +192,32 @@ export class DecorLayer {
   }
   // 펜/짤주머니: 끝(노즐/펜촉)이 접촉점, 몸통은 "카메라 화면 기준" 우상단 바깥(약 50°)으로 비스듬히 → 그리는 부분을 가리지 않는다.
   //  화면 오른쪽 가장자리에 가까워지면 왼쪽 위로 방향을 바꾼다(히스테리시스로 흔들림 없음).
-  bagAxis(p, n, cam) {
+  bagAxis(p, n, cam, flat = false) {
     if (!cam) return _v.copy(n).multiplyScalar(0.75).add(new THREE.Vector3(0, 0.2, 0.75)).normalize();
     cam.updateMatrixWorld(); const R = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), U = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1), F = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 2);   // F: 카메라 쪽(뒤)
     const wp = p.clone(); this.dm.group.localToWorld(wp); const nx = wp.project(cam).x; if (this.flip === undefined) this.flip = 1; if (this.flip > 0 && nx > 0.5) this.flip = -1; else if (this.flip < 0 && nx < 0.25) this.flip = 1;
     const ang = 50 * Math.PI / 180, ax = R.multiplyScalar(Math.cos(ang) * this.flip).addScaledVector(U, Math.sin(ang)).addScaledVector(F, 0.12);
     const ln = this.dm.group.quaternion.clone().invert(); ax.normalize().applyQuaternion(ln);                  // 월드 방향 → 빵(회전하는 그룹) 로컬
+    if (flat) { ax.addScaledVector(n, -ax.dot(n)).normalize().addScaledVector(n, 0.3).normalize(); return ax; }          // 스패출러: 표면에 거의 눕힘
     if (ax.dot(n) < 0.2) ax.addScaledVector(n, 0.2 - ax.dot(n)).normalize(); return ax;
   }
   showBag(p, n, color, cream = false, cam = null, lift = 0) {
-    const b = cream ? this.cbag : this.bag, o = cream ? this.bag : this.cbag; o.shown = false; o.g.visible = false;
+    const b = cream ? this.cbag : this.bag; for (const o of [this.bag, this.cbag, this.sbag]) if (o !== b) { o.shown = false; o.g.visible = false; }
     if (!cream) b.tipMat.color.set(color);
     b.target.copy(p).addScaledVector(n, cream ? 0.01 + lift : PEN_R * 0.5);                                   // 크림이 쌓이면 노즐도 쌓인 높이만큼 올라간다
     const axis = this.bagAxis(p, n, cam); b.qt.setFromUnitVectors(UP, axis); if (!b.shown) { b.g.position.copy(b.target); b.g.quaternion.copy(b.qt); b.shown = true; b.g.visible = true; }
   }
-  hideBag() { for (const b of [this.bag, this.cbag]) { b.shown = false; b.g.visible = false; } }
-  update(dt) { for (const b of [this.bag, this.cbag]) if (b.shown) { b.g.position.lerp(b.target, 1 - Math.exp(-30 * dt)); b.g.quaternion.slerp(b.qt, 1 - Math.exp(-14 * dt)); } }
+  hideBag() { for (const b of [this.bag, this.cbag, this.sbag]) { b.shown = false; b.g.visible = false; } }
+  update(dt) { this.icing.flush(); for (const b of [this.bag, this.cbag, this.sbag]) if (b.shown) { b.g.position.lerp(b.target, 1 - Math.exp(-30 * dt)); b.g.quaternion.slerp(b.qt, 1 - Math.exp(-14 * dt)); } }
   // 생크림 위에 다시 짜거나 토핑을 올릴 수 있도록, 크림 메시도 레이캐스트 대상
-  creamMeshes(exId = -1) { const out = []; for (const [id, rec] of this.map) if (rec.cream && id !== exId) rec.obj.traverse(o => { if (o.isMesh) out.push(o); }); return out; }
+  creamMeshes(exId = -1) { const out = []; for (const [id, rec] of this.map) if (rec.cream && id !== exId) rec.obj.traverse(o => { if (o.isMesh) out.push(o); }); if (this.icing.mesh.visible) out.push(this.icing.mesh); return out; }       // 펴 바른 크림 면도 레이캐스트 대상(그 위에 짜기·토핑·펜)
   // 히트 → 위치/법선(로컬). 빵 표면이면 삼각형 바인딩(정확한 부드러운 법선), 크림이면 히트 지점/면 법선.
   hitInfo(hit) {
     if (hit.object === this.dm.mesh) { const bind = this.bindHit(hit), s = this.surface(bind); return { bind, p: s.p.clone(), n: s.n.clone(), onCream: false }; }
     const p = this.dm.group.worldToLocal(hit.point.clone()), n = hit.face.normal.clone().normalize(); return { bind: null, p, n, onCream: true };
   }
 
+  undoIcing(e, decor) { this.icing.restore(e.before); for (const x of decor) if (x.absorbedBy === e.id) { delete x.absorbedBy; x.ver = (x.ver || 0) + 1; } }      // 펴 바르기 되돌리기: 두께·결 복원 + 흡수했던 크림 되살리기
   // 레이캐스트 히트 → 표면 삼각형 바인딩
   bindHit(hit) {
     const A = this.dm.arr, f = hit.face, loc = this.dm.group.worldToLocal(hit.point.clone());
@@ -204,6 +229,7 @@ export class DecorLayer {
   }
   // 바인딩 → 현재 표면의 위치/법선 (로컬 좌표)
   surface(b, p = new THREE.Vector3(), n = new THREE.Vector3()) {
+    if (b.local) { p.set(...b.local.p); n.set(...b.local.n).normalize(); return { p, n }; }                   // 크림 위에 찍은 점(빵 삼각형 바인딩 없음)
     const A = this.dm.arr, N = this.dm.geo.attributes.normal.array, w = b.w, a = b.a * 3, bb = b.b * 3, c = b.c * 3;
     p.set(w[0] * A[a] + w[1] * A[bb] + w[2] * A[c], w[0] * A[a + 1] + w[1] * A[bb + 1] + w[2] * A[c + 1], w[0] * A[a + 2] + w[1] * A[bb + 2] + w[2] * A[c + 2]);
     n.set(w[0] * N[a] + w[1] * N[bb] + w[2] * N[c], w[0] * N[a + 1] + w[1] * N[bb + 1] + w[2] * N[c + 1], w[0] * N[a + 2] + w[1] * N[bb + 2] + w[2] * N[c + 2]).normalize();
@@ -244,12 +270,13 @@ export class DecorLayer {
   sync(entries) {
     const live = new Set();
     for (const e of entries) {
-      if (e.kind === 'dust') continue; live.add(e.id);
+      if (e.kind === 'dust' || e.kind === 'icing' || e.absorbedBy) continue; live.add(e.id);
       let rec = this.map.get(e.id);
       if (rec && rec.ver !== e.ver) { this.group.remove(rec.obj); this.dispose(rec.obj); rec = null; }
       if (!rec) { const obj = e.kind === 'stroke' ? this.buildStroke(e) : e.kind === 'cream' ? this.buildCream(e) : this.buildItem(e); this.group.add(obj); rec = { obj, ver: e.ver, cream: e.kind === 'cream' }; this.map.set(e.id, rec); }
     }
     for (const [id, rec] of this.map) if (!live.has(id)) { this.group.remove(rec.obj); this.dispose(rec.obj); this.map.delete(id); }
+    if (!entries.some(e => e.kind === 'icing') && this.icing.mass > 1e-3) this.icing.reset();               // 꾸미기 초기화: 펴 바른 크림도 함께 초기화
     this.syncDust(entries);
   }
   syncDust(entries) {
