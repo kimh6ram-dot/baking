@@ -320,15 +320,15 @@ export class DoughBody {
     const g = f * pot + 0.25 * pot * ss(0.05, 0.5, Math.min(bk, 1.2));
     if (g > 1e-4) { this.ensureRim(); this.ensureSoft(); }
     const dome = this.dome, dist = this.rimDist, Rin = this.Rin || 1, soft = this.soft, cen = this.cen, m = this.topo.m;
-    const dcap = Math.max(0.2, Rin * 0.55), rise0 = Math.min(0.5, 0.14 + 0.34 * Rin), capH = 1.05 * Math.max(0.35, Rin);
-    const gs = Math.min(1, g), swell = 0.07 * gs, lump = (d.baked || bk > 0 ? 0 : 0.016) * (1 - Math.min(1, d.knead || 0));
+    const dcap = Math.max(0.2, Rin * 0.55), rise0 = Math.min(0.75, 0.18 + 0.48 * Rin), capH = 1.25 * Math.max(0.4, Rin);
+    const gs = Math.min(1, g), swell = 0.1 * gs, lump = (d.baked || bk > 0 ? 0 : 0.016) * (1 - Math.min(1, d.knead || 0));
     for (let i = 0; i < n; i++) {
       const i3 = i * 3; let x = P[i3] + E[i3], z = P[i3 + 2] + E[i3 + 2], y = Math.max(0, P[i3 + 1] + E[i3 + 1]);
       if (g > 1e-4 && soft) {
-        let ti = i, wb = 1; if (!top[i]) { if (m && i >= m) { ti = i - m; wb = 0.45; } else ti = -1; }     // 바닥 정점은 짝이 되는 윗면 정점의 변위를 약하게 따른다
+        let ti = i, wb = 1; if (!top[i]) { if (m && i >= m) { ti = i - m; wb = 0.2; } else ti = -1; }     // 바닥 정점은 짝이 되는 윗면 정점의 변위를 약하게 따른다
         if (ti >= 0) { x += (soft[ti * 2] * gs + (P[ti * 3] - cen[0]) * swell) * wb; z += (soft[ti * 2 + 1] * gs + (P[ti * 3 + 2] - cen[1]) * swell) * wb; }
         if (top[i] && dist[i] < 1e8) {
-          const dl = Math.pow(Math.sin(Math.min(1, dist[i] / dcap) * Math.PI / 2), 0.85), dg = dome[i], mix = 0.6 * dl + 0.4 * dg;
+          const dl = Math.pow(Math.sin(Math.min(1, dist[i] / dcap) * Math.PI / 2), 0.85), dg = dome[i], ds = Math.pow(Math.sin(Math.min(1, dist[i] / 0.24) * Math.PI / 2), 0.6), mix = 0.4 * ds + 0.35 * dl + 0.25 * dg;     // ds: 외곽선 바로 안쪽에서 가파르게 올라오는 둥근 어깨(수직 단면 제거)
           const asym = 1 + 0.13 * Math.sin(2.3 * x + 0.7 * z + 1.1) + 0.09 * Math.sin(1.7 * z - 1.9 * x + 0.4);                 // 위치에 따라 조금씩 다른 부풀기
           const cp = Math.max(capH, 2.5 * y + 0.25); y = y * (1 + 0.5 * g * mix) + g * rise0 * mix * asym; y = cp * Math.tanh(y / cp);     // 원래 높이에 비례한 상한: 이미 두꺼운 반죽도 ×1.5~2 로 부푼다
         }

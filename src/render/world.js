@@ -71,7 +71,7 @@ export class World {
   }
   makeContactShadow(scene) {
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 8, 64, 64, 64);
-    gr.addColorStop(0, 'rgba(40,25,10,0.4)'); gr.addColorStop(0.6, 'rgba(40,25,10,0.16)'); gr.addColorStop(1, 'rgba(40,25,10,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    gr.addColorStop(0, 'rgba(35,20,8,0.62)'); gr.addColorStop(0.5, 'rgba(35,20,8,0.42)'); gr.addColorStop(0.78, 'rgba(35,20,8,0.14)'); gr.addColorStop(1, 'rgba(35,20,8,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
     const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
     m.rotation.x = -Math.PI / 2; m.renderOrder = 1; m.visible = false; scene.add(m); return m;
@@ -81,7 +81,7 @@ export class World {
     const P = b.P, top = b.topo.top; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let i = 0, n = b.topo.n; i < n; i++) if (top[i]) { const x = P[i * 3], z = P[i * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
     const ty = this.tray.visible ? BOARD_TOP + 0.1 : BOARD_TOP;
-    c.visible = true; c.position.set((x0 + x1) / 2, ty + 0.004, (z0 + z1) / 2); c.scale.set((x1 - x0) * 1.16 + 0.3, (z1 - z0) * 1.16 + 0.3, 1);
+    c.visible = true; c.position.set((x0 + x1) / 2, ty + 0.004, (z0 + z1) / 2); c.scale.set((x1 - x0) * 1.22 + 0.3, (z1 - z0) * 1.22 + 0.3, 1);
   }
   addProps(scene0) {
     const scene = this.props = new THREE.Group(); scene0.add(scene);
@@ -149,7 +149,7 @@ export class World {
     this.ovenLight.intensity += ((this.tray.visible ? (this.ovenOn ? 3.2 : 0.9) : 0) - this.ovenLight.intensity) * k;       // 오븐 밖에서는 주황 점광 없음
     // 오븐 안에서는 주방 조명을 낮추고 따뜻한 주황빛 위주로, 배경도 어둡게
     const inOven = this.tray.visible;
-    this.hemi.intensity += ((inOven ? 0.5 : 0.9) - this.hemi.intensity) * k; this.sun.intensity += ((inOven ? 0.8 : 2.3) - this.sun.intensity) * k; this.fill.intensity += ((inOven ? 0 : 0.55) - this.fill.intensity) * k;
+    this.hemi.intensity += ((inOven ? 0.7 : 0.9) - this.hemi.intensity) * k; this.sun.intensity += ((inOven ? 2.1 : 2.3) - this.sun.intensity) * k; this.fill.intensity += ((inOven ? 0.9 : 0.55) - this.fill.intensity) * k;       // 오븐: 방향성 주광+보조광으로 입체감, 밝은 환경광 대신
     this.bgTarget.set(inOven ? '#2A140A' : '#C98F57'); this.bg.lerp(this.bgTarget, k); this.engine.scene.background.copy(this.bg);
     this.oven.update(dt, time, clampHeat(d.bake), this.ovenOn);
     // 도구가 목표 위치로 부드럽게 이동

@@ -22,11 +22,15 @@ const SOLID_GEO = {
 // 굽기 질감 셰이더 조각 (MeshLambertMaterial 확장)
 const CRUST_DECL = `#include <common>
 varying vec3 vWN;
-uniform float uGloss;
+uniform float uFlat;
 uniform float uBake;
 uniform vec3 uFlavor;
 uniform sampler2D uCrust;`;
-const CRUST_APPLY = `#include <map_fragment>
+const CRUST_APPLY = `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D(map, vMapUv);
+  sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(1.0), uFlat);     // 구워지면 반죽의 점 질감이 사라진다
+  diffuseColor *= sampledDiffuseColor;
+#endif
 if (uBake > 0.0) {
   vec3 cm = texture2D(uCrust, vMapUv * 1.3).rgb;
   float k = uBake;
@@ -40,6 +44,26 @@ const FLAVOR_CRUST = { plain: [0.72, 0.40, 0.14], choco: [0.20, 0.12, 0.07], mat
 // 맛별 굽기 질감 가중치 [기공, 갈라짐, 얼룩]
 const FLAVOR_TEX = { plain: [1, 1, 1], choco: [0.9, 1.6, 0.8], matcha: [1.6, 0.8, 0.9], berry: [0.9, 0.8, 1.9] };
 
+// 가벼운 절차적 환경맵: 어두운 따뜻한 방 + 위쪽/왼쪽 큰 소프트박스 → 봉긋한 윗면에 넓고 부드러운 하이라이트
+let _env = null;
+function breadEnv() {
+  if (_env) return _env; const W = 256, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#fff3dc'); gr.addColorStop(0.45, '#8a6a4a'); gr.addColorStop(1, '#2c1d12'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  const box = (x, y, w, h, a) => { g.fillStyle = `rgba(255,248,232,${a})`; g.filter = 'blur(6px)'; g.fillRect(x, y, w, h); g.filter = 'none'; };
+  box(40, 14, 70, 34, 1); box(150, 22, 44, 20, 0.7);
+  _env = new THREE.CanvasTexture(c); _env.mapping = THREE.EquirectangularReflectionMapping; _env.colorSpace = THREE.SRGBColorSpace; return _env;
+}
+
+// 플레인 구움 팔레트(밝은 빵색 → 황금 → 진한 갈색). 정지점 사이를 연속 보간
+const PLAIN_BASE = [0.93, 0.86, 0.66];
+const FLAVOR_TONE = { plain: 0, choco: 0.85, matcha: 0.75, berry: 0.7 };
+const PAL = [[0, '#F9E6B1'], [0.22, '#F5D58D'], [0.42, '#F1AF50'], [0.66, '#E58C2C'], [1, '#BC5C16']].map(([t, h]) => [t, new THREE.Color(h)]);
+const _pc = [0, 0, 0];
+function palette(v, out) {
+  let i = 0; while (i < PAL.length - 2 && v > PAL[i + 1][0]) i++; const [t0, c0] = PAL[i], [t1, c1] = PAL[i + 1], t = clamp((v - t0) / (t1 - t0)), s = t * t * (3 - 2 * t);
+  out[0] = c0.r + (c1.r - c0.r) * s; out[1] = c0.g + (c1.g - c0.g) * s; out[2] = c0.b + (c1.b - c0.b) * s;
+}
+
 export class DoughMesh {
   constructor() {
     this.group = new THREE.Group();
@@ -49,16 +73,21 @@ export class DoughMesh {
       const x = TOPO.U[i * 3], y = TOPO.U[i * 3 + 1], z = TOPO.U[i * 3 + 2];
       this.noise[i] = Math.sin(x * 3.1 + y * 2.3) * 0.5 + Math.sin(z * 4.7 + x * 1.9) * 0.35 + (Math.random() * 2 - 1) * 0.15;
     }
-    this.mat = new THREE.MeshPhongMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true, specular: 0x6e5c46, shininess: 30 });   // 은은한 광택(우유빵 윤기)
+    this.mat = new THREE.MeshPhysicalMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true, metalness: 0, roughness: 0.8, clearcoat: 0, clearcoatRoughness: 0.28, specularIntensity: 0.6, envMap: breadEnv(), envMapIntensity: 0.0 });   // 구우면 clearcoat/환경 반사로 윤기
     // 굽기 질감: 기공(R)·작은 갈라짐(G)·노릇한 얼룩(B) 마스크를 굽기 정도(uBake)에 따라 점진적으로 드러낸다
-    this.uGloss = { value: 0.3 }; this.uBake = { value: 0 }; this.uFlavor = { value: new THREE.Vector3(1, 1, 1) }; this.uCrust = { value: crustTexture() };
+    this.uFlat = { value: 0 }; this.uBake = { value: 0 }; this.uFlavor = { value: new THREE.Vector3(1, 1, 1) }; this.uCrust = { value: crustTexture() };
     this.mat.onBeforeCompile = sh => {
-      sh.uniforms.uGloss = this.uGloss; sh.uniforms.uBake = this.uBake; sh.uniforms.uFlavor = this.uFlavor; sh.uniforms.uCrust = this.uCrust;
+      sh.uniforms.uFlat = this.uFlat; sh.uniforms.uBake = this.uBake; sh.uniforms.uFlavor = this.uFlavor; sh.uniforms.uCrust = this.uCrust;
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', CRUST_DECL)
         .replace('#include <map_fragment>', CRUST_APPLY)
-        .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
-  specularStrength *= uGloss * mix(0.22, 1.0, smoothstep(0.3, 0.85, vWN.y));       // 윗면은 계란물 바른 듯 윤기, 옆면은 은은하게`);
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  float topMask = smoothstep(0.25, 0.8, vWN.y);
+  roughnessFactor = mix(min(1.0, roughnessFactor + 0.3), roughnessFactor, topMask);     // 윗면은 매끈(광택), 옆면은 거칠게(은은)`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+  #ifdef USE_CLEARCOAT
+  material.clearcoat *= topMask;
+  #endif                                                          // 계란물 같은 윤기는 봉긋한 윗면에 집중`);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', 'varying vec3 vWN;\n#include <common>').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWN = normalize(mat3(modelMatrix) * normal);');
     };
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
@@ -128,6 +157,7 @@ export class DoughMesh {
       body.step(dt); body.render(this.arr, d);
       this.mesh.visible = true;
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
+      if (d.bake > 0.001) { const nrm = this.geo.attributes.normal; this.relax(nrm.array, 3, 1, 0.55); nrm.needsUpdate = true; }      // 구워진 빵: 법선도 부드럽게(옆면 줄무늬 제거)
     } else {
       this.mixedT = d.mixed ? this.mixedT + dt : 0; this.bounce = d.mixed ? Math.exp(-4.5 * this.mixedT) * Math.cos(15 * this.mixedT) : 0;
       const appear = ss(0.72, 1, d.mix);                     // 0.72 까지는 재료 필드(batter.js)가 보이고, 그 모양 그대로 반죽 메시가 이어받아 뭉쳐진다
@@ -136,7 +166,8 @@ export class DoughMesh {
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
     }
     this.updateColors(d, body); this.uBake.value = d.bake || 0;
-    this.uGloss.value = d.bake > 0.001 ? 0.28 + 0.5 * ss(0.1, 0.6, d.bake) * (1 - 0.5 * ss(1.1, 1.6, d.bake)) : 0.1 + 0.3 * (d.knead || 0);      // 구울수록 윗면 윤기↑(과하지 않게), 많이 치댄 반죽은 촉촉한 광택
+    { const bk = d.bake || 0, gl = ss(0.08, 0.55, bk) * (1 - 0.45 * ss(1.1, 1.6, bk)), m = this.mat;      // 구울수록 윗면 윤기↑ (너무 구우면 약해짐). 생반죽은 은은한 수분감만
+      this.uFlat.value = ss(0.05, 0.4, bk); m.roughness = 0.8 - 0.52 * gl - 0.1 * (bk > 0 ? 0 : (d.knead || 0)); m.clearcoat = 0.62 * gl; m.envMapIntensity = 0.12 + 0.95 * gl; m.specularIntensity = 0.5 + 0.4 * gl; }
     const fl = FLAVOR_TEX[d.flavor] || FLAVOR_TEX.plain; this.uFlavor.value.set(fl[0], fl[1], fl[2]);   // 맛에 따라 기공/갈라짐/얼룩 강도가 달라진다
     this.syncSolids(d);
   }
@@ -148,16 +179,27 @@ export class DoughMesh {
     const ao = i => (body ? 0.8 + 0.2 * ss(0, 0.1, A[i * 3 + 1]) : 1);                 // 바닥/옆면 아래쪽은 살짝 어둡게 (접촉 음영)
     if (!body && d.mix > 0 && d.mix < 1) { this.streakColors(d); return; }      // 섞이는 중: 줄무늬(마블링) 색
     if (!body || b <= 0.001) { for (let i = 0; i < n; i++) { const a = ao(i); col[i * 3] = base[0] * a; col[i * 3 + 1] = base[1] * a; col[i * 3 + 2] = base[2] * a; } this.geo.attributes.color.needsUpdate = true; return; }
-    const crust = FLAVOR_CRUST[d.flavor] || FLAVOR_CRUST.plain, char = [0, 1, 2].map(k => base[k] * 0.12 + [0.04, 0.03, 0.025][k]);
-    body.ensureRim(); const dist = body.rimDist, nz = body.nz, top = this.topo.top;
+    // 구움색: 높이(윗면=진함) · 외곽선까지 거리(모서리/옆면=밝음) · 굽기 진행도로 팔레트를 연속 보간. 맛별 기본 색은 톤으로 유지한다.
+    body.ensureRim(); const nrm = this.geo.attributes.normal, top = this.topo.top, tone = [0, 1, 2].map(k => clamp(base[k] / PLAIN_BASE[k], 0.35, 1.15));
     let yMax = 1e-3; for (let i = 0; i < n; i++) if (top[i] && A[i * 3 + 1] > yMax) yMax = A[i * 3 + 1];
+    const s1 = ss(0.0, 0.62, b), s2 = ss(1.0, 1.5, b), tw = FLAVOR_TONE[d.flavor] ?? 0.6, c = _pc;
     for (let i = 0; i < n; i++) {
-      // 가장자리(림 거리)와 높은 곳이 먼저/더 진하게 구워지고, 중앙 낮은 곳과 바닥은 덜 구워진다 → 맛의 기본색(분홍/초록/갈색)이 일부 남는다
-      const hy = A[i * 3 + 1] / yMax, bi = top[i] ? b * (0.4 + 1.0 * Math.pow(hy, 0.7) + 0.1 * nz[i]) : b * 0.25;     // 윗면(높은 곳)은 진한 황금갈색, 옆면(낮은 곳)은 밝은 빵색
-      const s1 = ss(0, 0.9, bi) * 0.92, s2 = ss(1.0, 1.5, bi), a = ao(i);
-      for (let k = 0; k < 3; k++) { let c = base[k] + (crust[k] - base[k]) * s1; c += (char[k] - c) * s2; col[i * 3 + k] = c * a; }
+      const hy = A[i * 3 + 1] / yMax, ny = clamp(nrm.getY(i)), up = ny * ny * (3 - 2 * ny), v = top[i] ? clamp(0.06 + 0.94 * Math.pow(clamp((up - 0.2) / 0.8), 0.9) * (0.62 + 0.38 * hy)) : 0.04;     // 위를 향한 면=진한 갈색, 옆을 향한 면=밝은 빵색
+      palette(clamp(v * (0.65 + 0.5 * s1)), c);                              // 굽기가 진행될수록 팔레트 위쪽(진한 색)까지 도달
+      const a = ao(i);
+      for (let k = 0; k < 3; k++) { let q = c[k] * (1 + (tone[k] - 1) * tw); q = base[k] + (q - base[k]) * s1; q += ((base[k] * 0.12 + [0.04, 0.03, 0.025][k]) - q) * s2; col[i * 3 + k] = q * a; }
     }
+    this.relax(col, 3, 2, 0.6);                                          // 색 그라데이션을 이웃 정점과 섞어 줄무늬 없이 부드럽게
     this.geo.attributes.color.needsUpdate = true;
+  }
+
+  // 이웃 정점 평균으로 attribute 를 부드럽게 (윗면 정점끼리만)
+  relax(arr, stride, iters, amt) {
+    const { nStart, nList, top } = this.topo, n = this.topo.n, tmp = this._tmp && this._tmp.length >= arr.length ? this._tmp : (this._tmp = new Float32Array(arr.length));
+    for (let it = 0; it < iters; it++) {
+      tmp.set(arr);
+      for (let i = 0; i < n; i++) { let cnt = 0; const s = [0, 0, 0]; for (let q = nStart[i]; q < nStart[i + 1]; q++) { const j = nList[q]; if (top[j] === top[i]) { for (let k = 0; k < stride; k++) s[k] += tmp[j * stride + k]; cnt++; } } if (cnt) for (let k = 0; k < stride; k++) arr[i * stride + k] = tmp[i * stride + k] + (s[k] / cnt - tmp[i * stride + k]) * amt; }
+    }
   }
 
   // 섞이는 중인 덩어리: 밀가루(크림) / 계란·버터(노랑) / 맛 가루 색이 소용돌이 줄무늬로 보이고, 섞일수록 반죽 색 하나로 수렴한다
