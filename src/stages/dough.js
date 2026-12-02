@@ -29,7 +29,7 @@ export const doughStage = {
   title: '반죽을 치대세요.',
   hint: () => (T.tool === 'hand' ? '손으로 꾹꾹 눌러요' : '밀대를 위아래로 밀어요'),
   meters: ctx => (T.tool === 'roll' && ctx.state.dough.body ? [{ label: '반죽 두께', text: `${ctx.state.dough.body.thicknessCm.toFixed(1)}cm` }] : []),
-  canNext: ctx => { const d = ctx.state.dough; return d.knead >= 0.4 || (d.rollCm ?? 9) <= 1.6; },     // 조금이라도 반죽했으면 다음으로
+  canNext: ctx => { const d = ctx.state.dough; return d.knead >= 0.4 || (d.rollCm ?? 9) <= 2.4; },     // 조금이라도 반죽했으면 다음으로
   nextLabel: '모양 만들기 →',
   resetFields: ctx => { const d = ctx.state.dough; d.body = null; d.knead = 0; d.roll = 0; d.rollCm = 1; },     // 처음 확정 상태부터 다시
 

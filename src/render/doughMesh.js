@@ -6,13 +6,14 @@ import * as THREE from 'three';
 import { doughTexture, crustTexture } from './textures.js';
 import { BY_ID } from '../data/ingredients.js';
 import { DoughBody, TOPO } from './doughBody.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 const SOLID_GEO = {
-  butter: new THREE.BoxGeometry(1, 1, 1),
+  butter: new RoundedBoxGeometry(1, 1, 1, 3, 0.14),
   cheese: new THREE.BoxGeometry(1, 1, 1),
   choco: new THREE.DodecahedronGeometry(0.5, 0),
   raisin: new THREE.IcosahedronGeometry(0.5, 0),
@@ -27,7 +28,7 @@ const CRUST_APPLY = `#include <map_fragment>
 if (uBake > 0.0) {
   vec3 cm = texture2D(uCrust, vMapUv * 1.3).rgb;
   float k = uBake;
-  float dark = 0.3 * uFlavor.x * cm.r * smoothstep(0.12, 0.7, k) + 0.38 * uFlavor.y * cm.g * smoothstep(0.55, 1.15, k) + 0.16 * uFlavor.z * cm.b * smoothstep(0.2, 1.0, k);
+  float dark = 0.07 * uFlavor.x * cm.r * smoothstep(0.3, 0.9, k) + 0.04 * uFlavor.y * cm.g * smoothstep(0.8, 1.3, k) + 0.2 * uFlavor.z * cm.b * smoothstep(0.15, 0.9, k);      // 점 노이즈는 약하게, 넓고 부드러운 구움 얼룩 위주
   diffuseColor.rgb *= 1.0 - clamp(dark, 0.0, 0.8);
 }`;
 
@@ -46,7 +47,7 @@ export class DoughMesh {
       const x = TOPO.U[i * 3], y = TOPO.U[i * 3 + 1], z = TOPO.U[i * 3 + 2];
       this.noise[i] = Math.sin(x * 3.1 + y * 2.3) * 0.5 + Math.sin(z * 4.7 + x * 1.9) * 0.35 + (Math.random() * 2 - 1) * 0.15;
     }
-    this.mat = new THREE.MeshLambertMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true });
+    this.mat = new THREE.MeshPhongMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true, specular: 0x2b2216, shininess: 22 });   // 은은한 광택(우유빵 윤기)
     // 굽기 질감: 기공(R)·작은 갈라짐(G)·노릇한 얼룩(B) 마스크를 굽기 정도(uBake)에 따라 점진적으로 드러낸다
     this.uBake = { value: 0 }; this.uFlavor = { value: new THREE.Vector3(1, 1, 1) }; this.uCrust = { value: crustTexture() };
     this.mat.onBeforeCompile = sh => {
@@ -89,7 +90,7 @@ export class DoughMesh {
   }
   paramFill(out, d, time, appear, loose, rotY = 0) {
     let { R, H } = this.computeDims(d, time);
-    R *= lerp(0.55, 1, appear); H *= lerp(0.3, 1, appear);
+    R *= lerp(0.85, 1, appear); H *= lerp(0.5, 1, appear);
     this.dims = { R, H };
     const amp = 0.16 * loose + 0.012 + 0.03 * d.params.softness * (1 - loose);
     const U = TOPO.U, c = Math.cos(rotY), s = Math.sin(rotY);
@@ -124,8 +125,8 @@ export class DoughMesh {
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
     } else {
       this.mixedT = d.mixed ? this.mixedT + dt : 0; this.bounce = d.mixed ? Math.exp(-4.5 * this.mixedT) * Math.cos(15 * this.mixedT) : 0;
-      const appear = ss(0.12, 0.85, d.mix);
-      this.mesh.visible = appear > 0.01 && p.volume > 0;
+      const appear = ss(0.72, 1, d.mix);                     // 0.72 까지는 재료 필드(batter.js)가 보이고, 그 모양 그대로 반죽 메시가 이어받아 뭉쳐진다
+      this.mesh.visible = d.mix >= 0.72 && p.volume > 0;
       this.paramFill(this.arr, d, time, appear, 1 - ss(0.2, 1, d.mix));
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
     }
@@ -158,7 +159,7 @@ export class DoughMesh {
     const col = this.col, n = this.topo.n, U = TOPO.U, base = d.params.color, mix = d.mix, sw = this.swirl || 0;
     const amt = id => (d.ingredients[id] ? d.ingredients[id].amount : 0), yolkW = amt('egg') * 1.2 + amt('butter') * 0.8, flav = ['cocoa', 'matcha', 'berry'].find(k => amt(k) > 0), flavW = flav ? amt(flav) * 2.5 : 0;
     const wTot = amt('flour') + amt('milk') * 0.6 + 20 + yolkW + flavW + 1e-3, yMix = Math.min(1, (yolkW / wTot) * 2.4), fMix = Math.min(1, (flavW / wTot) * 2.4);
-    const cream = [0.95, 0.92, 0.84], yolk = [0.95, 0.78, 0.34], fc = flav ? hexToRgbLocal(BY_ID[flav].color) : base, k = ss(0.3, 0.95, mix);     // k: 섞임에 따라 줄무늬 → 균일색
+    const cream = [0.95, 0.92, 0.84], yolk = [0.95, 0.78, 0.34], fc = flav ? hexToRgbLocal(BY_ID[flav].color) : base, k = ss(0.3, 0.75, mix);     // k: 섞임에 따라 줄무늬 → 균일색
     for (let i = 0; i < n; i++) {
       const x = U[i * 3], z = U[i * 3 + 2], th = Math.atan2(z, x), r = Math.hypot(x, z);
       const t = 0.5 + 0.5 * Math.sin(3 * th + 6 * r + sw * 1.3), u = 0.5 + 0.5 * Math.sin(5 * th - 4 * r - sw * 0.9 + 1.7), a = Math.min(1, yMix * t), b2 = Math.min(1 - a, fMix * u);
@@ -176,7 +177,7 @@ export class DoughMesh {
       mesh.userData.s = s; mesh.rotation.set(s.rot[0], s.rot[1], s.rot[2]); this.solidGroup.add(mesh); this.solidMeshes.push(mesh);
     }
     while (this.solidMeshes.length > d.solids.length) this.solidGroup.remove(this.solidMeshes.pop());
-    const now = performance.now() / 1000, e = ss(0.2, 0.9, d.mix), A = this.arr, { R, H } = this.dims;
+    const now = performance.now() / 1000, e = ss(0.2, 0.72, d.mix), A = this.arr, { R, H } = this.dims;
     for (let i = 0; i < d.solids.length; i++) {
       const s = d.solids[i], mesh = this.solidMeshes[i], spec = BY_ID[s.type].solid, sz = spec.size;
       let k = 1;
@@ -188,7 +189,7 @@ export class DoughMesh {
       } else {                                                      // 섞기 중: 볼 바닥 → 반죽 안으로 모임
         const age = now - s.born, drop = 3.2 * Math.pow(Math.max(0, 1 - age / 0.55), 2);
         const hx = s.home[0] * R, hy = s.home[1] * H, hz = s.home[2] * R;
-        const sx0 = s.scatter[0], sz0 = s.scatter[1], landY = Math.max(0.02, (this.pileFn ? this.pileFn(sx0, sz0) : 0)) + sz[1] * 0.5 * k;      // 쌓인 가루 표면 위에 안착 (공중에 뜨거나 관통하지 않음)
+        const sa = (this.swirl || 0) * 0.8 * (1 - e), cs = Math.cos(sa), sn = Math.sin(sa), sx0 = s.scatter[0] * cs - s.scatter[1] * sn, sz0 = s.scatter[0] * sn + s.scatter[1] * cs, landY = Math.max(0.02, (this.pileFn ? this.pileFn(sx0, sz0) : 0)) + sz[1] * 0.5 * k;      // 쌓인 가루 표면 위에 안착 (공중에 뜨거나 관통하지 않음)
         mesh.position.set(lerp(sx0, hx, e), lerp(landY, hy, e) + drop * (1 - e), lerp(sz0, hz, e));
       }
       mesh.scale.set(sz[0] * k, sz[1] * k, sz[2] * k);

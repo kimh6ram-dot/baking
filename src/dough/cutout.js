@@ -145,12 +145,14 @@ function assemble(res, B, sampleY) {
   const { pts, tris } = res, nb = res.nb ?? B.length, m = pts.length, n = 2 * m;   // 윗면 m + 바닥 m (외곽 정점도 분리)
 
   // 높이: 기존 표면 × 둥근 베벨 (가장자리 0 → 안쪽으로 1/4 타원)
-  const P = new Float32Array(n * 3);
+  const P = new Float32Array(n * 3), dd = new Float32Array(m); let Din = 0.12;
+  for (let i = nb; i < m; i++) { dd[i] = distPoly(pts[i][0], pts[i][1], B); if (dd[i] > Din) Din = dd[i]; }
+  const Dp = Math.min(Din, 0.55);                                   // 돔이 완성되는 외곽선 거리: 너무 큰 모양에서도 윗면이 지나치게 뾰족/평평하지 않게
   for (let i = 0; i < m; i++) {
     const x = pts[i][0], z = pts[i][1];
-    let y0 = sampleY(x, z); if (y0 < 0.05) y0 = 0.05;
+    let y0 = sampleY(x, z); if (y0 < 0.24) y0 = 0.24;                // 최소 두께 보장 (납작한 쿠키 방지)
     let y = 0;
-    if (i >= nb) { const d = distPoly(x, z, B), bw = clamp(0.8 * y0, 0.08, 0.22), t = clamp(d / bw); y = y0 * Math.sqrt(1 - (1 - t) * (1 - t)); }
+    if (i >= nb) { const t = clamp(dd[i] / Dp); y = (y0 * 1.15 + 0.04) * Math.pow(Math.sqrt(1 - (1 - t) * (1 - t)), 0.9); }   // 외곽 0 → 안쪽으로 둥글게 솟는 곡면(날카로운 꺾임 없음)
     P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
   }
   for (let i = 0; i < m; i++) { const j = m + i; P[j * 3] = pts[i][0]; P[j * 3 + 1] = 0; P[j * 3 + 2] = pts[i][1]; }
@@ -176,5 +178,5 @@ function assemble(res, B, sampleY) {
   const top = new Uint8Array(n), uv = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) { top[i] = i < m ? 1 : 0; uv[i * 2] = P[i * 3] * 0.5 + 0.5; uv[i * 2 + 1] = P[i * 3 + 2] * 0.5 + 0.5; }
   const topTris = new Int32Array(tris.length); for (let k = 0; k < tris.length; k++) topTris[k] = k * 3;
-  return { topo: { n, U: null, index: idx, nStart, nList, top, uv, topTris }, P, vertexCount: n };
+  return { topo: { n, m, U: null, index: idx, nStart, nList, top, uv, topTris }, P, vertexCount: n };
 }

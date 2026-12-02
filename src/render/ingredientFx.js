@@ -4,6 +4,7 @@
 //  - 우유: 작은 우유팩이 기울어지고 → 작은 물방울 입자가 이어진 곡선으로 흘러 들어가 바닥을 따라 퍼진다
 // 막대/원기둥 같은 "긴 줄기" 메시는 쓰지 않는다. 액체·가루는 전부 작은 입자이고, 연출이 끝나면 임시 오브젝트는 즉시 제거(dispose)된다.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const ease = t => t * t * (3 - 2 * t);
 const easeOut = t => 1 - (1 - t) * (1 - t);
@@ -43,12 +44,24 @@ class Particles {
 }
 
 // ───────── 소품 모델 (단순한 레트로 로우폴리) ─────────
-function buildBag({ body = '#D9C59B', label = '#F4F0E6', stripe = '#B9573A', scale = 1 } = {}) {
-  const g = new THREE.Group(), kraft = lam(body);
-  const main = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.25, 0.42), kraft); const fold = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.14, 0.2), lam(new THREE.Color(body).multiplyScalar(0.9)));
-  fold.position.y = 0.69; const lab = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.42, 0.02), lam(label)); lab.position.set(0, 0.05, 0.215);
-  const band = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.09, 0.022), lam(stripe)); band.position.set(0, 0.2, 0.216);
-  g.add(main, fold, lab, band); g.scale.setScalar(scale); g.userData.mouth = new THREE.Vector3(-0.36, 0.7, 0).multiplyScalar(scale);
+function bagLabel(text, stripe) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 192; const g = c.getContext('2d');
+  g.fillStyle = '#FBF7EC'; g.fillRect(0, 0, 256, 192); g.fillStyle = stripe; g.fillRect(0, 0, 256, 34); g.fillRect(0, 158, 256, 34);
+  g.fillStyle = '#3A2A1A'; g.font = '800 56px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 98);
+  g.strokeStyle = 'rgba(120,90,50,0.35)'; g.lineWidth = 3; g.strokeRect(6, 6, 244, 180);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// 종이 밀가루 봉투: 위가 접혀 눌린 직육면체 + 옆면 접힘선 + 앞면 라벨(밀가루)
+function buildBag({ body = '#D9C59B', label = '#F4F0E6', stripe = '#B9573A', scale = 1, text = '밀가루' } = {}) {
+  const g = new THREE.Group(), kraft = lam(body), dark = lam(new THREE.Color(body).multiplyScalar(0.84));
+  const main = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.1, 0.42), kraft);
+  const gus = (sx) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.06, 0.26), dark); m.position.set(sx * 0.452, 0, 0); return m; };
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.22, 0.2), kraft); top.position.y = 0.66;
+  const crease = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.035, 0.205), dark); crease.position.y = 0.55;
+  const crimp = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 0.1), dark); crimp.position.y = 0.78;
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.45), new THREE.MeshLambertMaterial({ map: bagLabel(text, stripe) })); lab.position.set(0, 0.04, 0.213);
+  for (const [sx, sy, sw] of [[-0.3, -0.5, 0.2], [0.28, -0.46, 0.16]]) { const w = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.012, 0.425), dark); w.position.set(sx, sy, 0); g.add(w); }
+  g.add(main, gus(-1), gus(1), top, crease, crimp, lab); g.scale.setScalar(scale); g.userData.mouth = new THREE.Vector3(-0.36, 0.76, 0).multiplyScalar(scale);
   return g;
 }
 function buildCarton() {
@@ -62,12 +75,13 @@ function buildCarton() {
 }
 function eggHalf(flip) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam('#E9D6B8', { side: THREE.DoubleSide })); m.scale.set(0.27, flip * 0.36, 0.27); return m; }
 
-const PLANE_H = 2.6, OVER_R = 1.5, REST = { x: 1.3, z: 2.1 }, BUTTER = [0.34, 0.2, 0.26];
+const PLANE_H = 2.6, OVER_R = 1.5, REST = { x: 1.3, z: 2.1 }, BUTTER = [0.44, 0.26, 0.34];
 function buildEggProp() { const g = new THREE.Group(); g.add(eggHalf(1), eggHalf(-1)); g.scale.setScalar(1.15); return g; }
-function buildButterProp() { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(...BUTTER), lam('#FBDA5C')); g.add(m); g.scale.setScalar(1); return g; }
+function buildButterProp() { const g = new THREE.Group(), m = new THREE.Mesh(new RoundedBoxGeometry(...BUTTER, 3, 0.05), lam('#FBDA5C')); g.add(m); return g; }
 
 // ───────── 우유 줄기: 입구에서 이어져 중력으로 휘어 떨어지는 곡선 튜브 (입자/원기둥 아님) ─────────
-// 입구 위치 기록(hist)을 낙하 시간만큼 거슬러 올라가 샘플링 → 마우스를 움직이면 줄기가 뒤로 휘며 따라온다. 시작/멈춤은 앞끝(front)/꼬리(tail)가 흐르듯 이동.
+// 현재 입구 위치 하나만 기준으로 매 프레임 포물선을 새로 계산한다(과거 좌표 누적 없음 → 고리/잔상이 생기지 않는다).
+// 마우스 속도는 낙하 시간에 비례하는 완만한 휨(선형, 상한 있음)으로만 반영. 튜브 단면은 고정 기준축으로 만들어 비틀림이 없다.
 class MilkStream {
   constructor(parent) {
     this.N = 28; this.R = 8; const n = (this.N + 1) * this.R;
@@ -76,27 +90,35 @@ class MilkStream {
     g.setIndex(idx);
     this.mesh = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: '#FFFEF8', specular: 0xffffff, shininess: 90, emissive: '#2d2d2a', side: THREE.DoubleSide }));
     this.mesh.frustumCulled = false; this.mesh.visible = false; parent.add(this.mesh);
-    this.hist = []; this.t = 0; this.front = 0; this.tail = 0; this.k = 1; this.hit = false; this.land = new THREE.Vector3(); this.pts = Array.from({ length: this.N + 1 }, () => new THREE.Vector3());
+    this.t = 0; this.front = 0; this.tail = 0; this.k = 1; this.hit = false; this.land = new THREE.Vector3(); this.pts = Array.from({ length: this.N + 1 }, () => new THREE.Vector3());
+    this.anchor = new THREE.Vector3(); this.prev = new THREE.Vector3(); this.vel = new THREE.Vector2(); this.hasPrev = false;
   }
-  reset() { this.front = this.tail = 0; this.hist.length = 0; this.hit = false; this.mesh.visible = false; }
+  reset() { this.front = this.tail = 0; this.hit = false; this.mesh.visible = false; this.hasPrev = false; this.vel.set(0, 0); }
   update(dt, on, mouth, landY) {
-    this.t += dt; const H = this.hist; H.push({ t: this.t, x: mouth.x, y: mouth.y, z: mouth.z }); while (H.length > 2 && this.t - H[0].t > 1.2) H.shift();
+    this.t += dt;
+    if (on) {                                                                            // 흐르는 동안만 입구를 따라간다. 멈추면 마지막 위치에 고정(허공에서 끌려다니지 않음)
+      if (this.hasPrev && dt > 0) { this.vel.x += ((mouth.x - this.prev.x) / dt - this.vel.x) * (1 - Math.exp(-14 * dt)); this.vel.y += ((mouth.z - this.prev.z) / dt - this.vel.y) * (1 - Math.exp(-14 * dt)); }
+      this.prev.copy(mouth); this.hasPrev = true; this.anchor.copy(mouth);
+    } else { this.hasPrev = false; this.vel.multiplyScalar(Math.exp(-12 * dt)); }
     if (on) { this.front = Math.min(1, this.front + dt / 0.2); this.tail = Math.max(0, this.tail - dt / 0.12); }
-    else if (this.front > 0) { this.tail = Math.min(this.front, this.tail + dt / 0.2); if (this.tail >= this.front - 0.001) this.front = this.tail = 0; }
+    else if (this.front > 0) { this.tail = Math.min(this.front, this.tail + dt / 0.14); if (this.tail >= this.front - 0.001) this.front = this.tail = 0; }
     this.k += ((on ? 1 : 0.55) - this.k) * (1 - Math.exp(-8 * dt));
     this.hit = false; if (this.front - this.tail < 0.02) { this.mesh.visible = false; return; }
     this.mesh.visible = true;
-    const V0 = 0.7, G = 7, T = Math.sqrt(2 * Math.max(0.3, mouth.y - landY(mouth.x + V0 * 0.7, mouth.z)) / G), N = this.N, R = this.R, P = this.pts;
-    const at = tau => { const tt = this.t - tau; for (let i = H.length - 1; i >= 0; i--) if (H[i].t <= tt) return H[i]; return H[0]; };
+    const A = this.anchor, V0 = 0.7, G = 7, N = this.N, R = this.R, P = this.pts, LAG = 0.06, CAP = 0.45;
+    let lx = -this.vel.x * LAG, lz = -this.vel.y * LAG; const ll = Math.hypot(lx, lz); if (ll > CAP) { lx *= CAP / ll; lz *= CAP / ll; }     // 휨의 최대 기울기 제한 (낙하 시간에 선형)
+    const xy = (tau) => { let x = A.x + V0 * tau + lx * tau, z = A.z + lz * tau; const rr = Math.hypot(x, z); if (rr > 1.45) { x *= 1.45 / rr; z *= 1.45 / rr; } return [x, z]; };
+    const fall = tau => A.y - 0.5 * G * tau * tau;
+    let T = 0.12; for (let it = 0; it < 6; it++) { const [x, z] = xy(T); const ly = landY(x, z), nT = Math.sqrt(2 * Math.max(0.05, A.y - ly) / G); T = T * 0.4 + nT * 0.6; }    // 낙하 시간 = 닿는 높이까지(쌓인 재료/액체 표면)
     for (let i = 0; i <= N; i++) {
-      const s = this.tail + (this.front - this.tail) * i / N, tau = s * T, h = at(tau); let x = h.x + V0 * tau, z = h.z; const rr = Math.hypot(x, z);
-      if (rr > 1.45) { x *= 1.45 / rr; z *= 1.45 / rr; }                                  // 보울 밖으로 흘러나가지 않게
-      P[i].set(x, Math.max(h.y - 0.5 * G * tau * tau, landY(x, z)), z);
+      const s = this.tail + (this.front - this.tail) * i / N, tau = s * T, [x, z] = xy(tau);
+      P[i].set(x, Math.max(fall(tau), landY(x, z)), z);
     }
-    const tn = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3(), ref = new THREE.Vector3();
+    const tn = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3(), ref = new THREE.Vector3(0, 0, 1);
     for (let i = 0; i <= N; i++) {
-      tn.subVectors(P[Math.min(N, i + 1)], P[Math.max(0, i - 1)]).normalize(); ref.set(Math.abs(tn.x) < 0.9 ? 1 : 0, 0, Math.abs(tn.x) < 0.9 ? 0 : 1); n1.crossVectors(tn, ref).normalize(); n2.crossVectors(tn, n1);
-      const s = i / N, rad = (0.075 - 0.036 * s) * (0.7 + 0.3 * this.k) * (1 + 0.1 * Math.sin(this.t * 22 - s * 14)) * (i === N && this.front > 0.97 ? 1.35 : 1);
+      tn.subVectors(P[Math.min(N, i + 1)], P[Math.max(0, i - 1)]); if (tn.lengthSq() < 1e-8) tn.set(0, -1, 0); tn.normalize();
+      n1.crossVectors(tn, Math.abs(tn.z) > 0.9 ? n2.set(1, 0, 0) : ref).normalize(); n2.crossVectors(tn, n1);
+      const s = i / N, rad = (0.075 - 0.036 * s) * (0.7 + 0.3 * this.k) * (1 + 0.08 * Math.sin(this.t * 22 - s * 14)) * (i === N && this.front > 0.97 ? 1.35 : 1);
       for (let j = 0; j < R; j++) { const a = j / R * Math.PI * 2, c = Math.cos(a) * rad, d = Math.sin(a) * rad, o = (i * R + j) * 3; this.pos[o] = P[i].x + n1.x * c + n2.x * d; this.pos[o + 1] = P[i].y + n1.y * c + n2.y * d; this.pos[o + 2] = P[i].z + n1.z * c + n2.z * d; }
     }
     this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals();
@@ -174,8 +196,8 @@ export class IngredientFx {
             white = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), whiteMat); white.scale.set(0.27, 0.2, 0.27); white.position.copy(over); white.position.y -= 0.1; white.renderOrder = 6;
             f.group.add(yolk, white); mv.eggPending = true;
           }
-          const e = easeOut(k); top.position.set(0.2 * e, 0.12 * e, 0); top.rotation.z = -0.95 * e; bot.position.set(-0.2 * e, -0.02 * e, 0); bot.rotation.z = 0.95 * e;     // 껍데기가 양쪽으로 갈라짐
-          if (t > T1 + T2 + T3) { const s = clamp(1 - (t - T1 - T2 - T3) / 0.3); g.scale.setScalar(Math.max(0.001, s)); }                                                   // 껍데기는 사라진다
+          const e = easeOut(k); top.position.set(0.3 * e, 0.2 * e, 0); top.rotation.z = -1.25 * e; bot.position.set(-0.3 * e, -0.06 * e, 0); bot.rotation.z = 1.25 * e;     // 껍데기가 양쪽으로 갈라져 벌어짐
+          if (landed) { const s = clamp(1 - (landT - 0.2) / 0.35); g.scale.setScalar(Math.max(0.001, s)); }                                                                  // 껍데기는 투입이 끝나갈 때 사라진다
         }
         if (yolk && !landed) {                                          // 낙하 → 쌓인 재료/바닥에 닿으면 노른자는 둥글게, 흰자는 넓게 퍼진다
           vy -= 9.8 * dt; yolk.position.y += vy * dt; white.position.y += vy * dt * 0.97;
@@ -261,11 +283,12 @@ export class IngredientFx {
     const o = h.o, from = h.obj.position.clone(); this.unequip();
     if (h.kind === 'egg') { o.onUse && o.onUse(from); return true; }
     const obj = buildButterProp(); obj.rotation.y = o.yaw || 0; obj.position.copy(from); this.group.add(obj);       // 버터: 슬롯 위치로 모이며 떨어져 쌓인 재료 위에 안착
-    const [sx, sz] = o.slot(), half = BUTTER[1] * 0.5; let vy = 0, f = this;
+    const [sx, sz] = o.slot(), half = BUTTER[1] * 0.5; let vy = 0, f = this, bounces = 0, settle = 0;
     this.anims.push({ t: 0, update(t, dt) {
-      vy -= 11 * dt; obj.position.y += vy * dt; const q = 1 - Math.exp(-9 * dt); obj.position.x += (sx - obj.position.x) * q; obj.position.z += (sz - obj.position.z) * q;
       const ly = f.pile(sx, sz) + half + 0.02;
-      if (obj.position.y <= ly) { o.onLand && o.onLand(sx, sz); return true; }
+      if (settle > 0) { settle += dt; obj.position.y = ly + 0.05 * Math.exp(-settle * 14) * Math.abs(Math.sin(settle * 26)); if (settle > 0.28) { obj.position.y = ly; o.onLand && o.onLand(sx, sz); return true; } return false; }
+      vy -= 11 * dt; obj.position.y += vy * dt; const q = 1 - Math.exp(-9 * dt); obj.position.x += (sx - obj.position.x) * q; obj.position.z += (sz - obj.position.z) * q;
+      if (obj.position.y <= ly) { obj.position.y = ly; if (bounces < 1) { bounces++; vy = -vy * 0.3; } else { vy = 0; settle = 0.001; } }
       return t > 3;
     }, finish() { f.dispose(obj); } });
     return true;

@@ -154,7 +154,7 @@ export class DoughBody {
 
   // ── 누르기: 닿은 곳은 아래로(floor 까지만), 눌린 부피는 주변 고리로 조금씩 밀려 올라간다 ──
   pressAt(cx, cz, o = {}) {
-    const { rf = 0.5, rate = 1.6, dt = 0.016, floor = 0.45, yMin = 0.09, el = 0.3, soft = 0.5 } = o;
+    const { rf = 0.5, rate = 1.6, dt = 0.016, floor = 0.5, yMin = 0.22, el = 0.3, soft = 0.5 } = o;
     const P = this.P, E = this.E, W = this.W, top = this.topo.top, Y0 = this.Y0, A0 = this.A0;
     const zr = rf * 3.2, k = 1 - Math.exp(-rate * (0.75 + 0.5 * soft) * Math.min(dt, 0.05));      // 프레임 시간 상한 (탭 지연 시 폭주 방지)
     this.collect(cx, cz, zr);
@@ -207,7 +207,7 @@ export class DoughBody {
 
   // ── 밀대: 밀대 선분(길이 2*halfL, 방향 ax,az)이 지나간 영역만 점진적으로 gMin 까지 낮아진다. 면적은 부피 보존식으로 넓어짐 ──
   rollAt(cx, cz, ax, az, step, o = {}) {
-    const { halfL = 1.1, gMin = 0.09, el = 0.12, soft = 0.5 } = o;
+    const { halfL = 1.1, gMin = 0.24, el = 0.12, soft = 0.5 } = o;      // 최소 두께 ≈ 1.2cm: 종이/쿠키 반죽처럼 얇아지지 않는다
     const P = this.P, E = this.E, top = this.topo.top;
     const k = 1 - Math.exp(-(1.5 + 0.6 * soft) * Math.min(step, 0.15));
     this.collect(cx, cz, halfL + 0.6);
@@ -285,24 +285,54 @@ export class DoughBody {
     return V;
   }
 
-  // ── 렌더 배열 작성: P+E 에 발효 팽창 / 오븐 스프링 / 굽기 기공을 정점 단위로 더한다 ──
-  // 외곽선(림)은 그대로 두고, 림에서 멀수록(중심부) 더 많이 솟아오른다. 균일 스케일이 아니다.
+  // 굽기 중 외곽선이 부드러워지고(날카로운 꼭짓점이 둥글게) 옆으로 살짝 부푸는 XZ 변위장 D (위상당 1회 계산).
+  //  림 변위 = (평활화된 외곽선 − 원래 외곽선) → 안쪽으로 조화 확장(자코비). 모든 정점은 중심에서 바깥으로 약간(swell) 부푼다. 변위량은 상한이 있다.
+  ensureSoft() {
+    const t = this.topo; if (this.softTopo === t) return; this.ensureRim();
+    const n = t.n, P = this.P, top = t.top, { nStart, nList } = t, dist = this.rimDist, D = new Float32Array(n * 2);
+    let cx = 0, cz = 0, c = 0; for (let i = 0; i < n; i++) if (top[i]) { cx += P[i * 3]; cz += P[i * 3 + 2]; c++; } cx /= c || 1; cz /= c || 1;
+    const rim = []; for (let i = 0; i < n; i++) if (top[i] && dist[i] === 0) rim.push(i);
+    const S = new Map(); for (const i of rim) S.set(i, [P[i * 3], P[i * 3 + 2]]);
+    for (let it = 0; it < 18; it++) {                                   // 외곽선 평활화 (이웃 림 정점 평균)
+      const nx = new Map();
+      for (const i of rim) { let sx = 0, sz = 0, k = 0; for (let q = nStart[i]; q < nStart[i + 1]; q++) { const j = nList[q]; if (S.has(j)) { sx += S.get(j)[0]; sz += S.get(j)[1]; k++; } } const s = S.get(i); nx.set(i, k ? [s[0] + (sx / k - s[0]) * 0.5, s[1] + (sz / k - s[1]) * 0.5] : s); }
+      for (const [i, v] of nx) S.set(i, v);
+    }
+    for (const i of rim) { const s = S.get(i); D[i * 2] = clamp(s[0] - P[i * 3], -0.25, 0.25); D[i * 2 + 1] = clamp(s[1] - P[i * 3 + 2], -0.25, 0.25); }
+    const fixed = new Uint8Array(n); for (const i of rim) fixed[i] = 1;
+    const tmp = new Float32Array(n * 2);
+    for (let it = 0; it < 40; it++) {                                   // 림 변위를 안쪽으로 번지게 (조화 확장)
+      tmp.set(D);
+      for (let i = 0; i < n; i++) { if (!top[i] || fixed[i] || dist[i] > 1e8) continue; let sx = 0, sz = 0, k = 0; for (let q = nStart[i]; q < nStart[i + 1]; q++) { const j = nList[q]; if (top[j]) { sx += D[j * 2]; sz += D[j * 2 + 1]; k++; } } if (k) { tmp[i * 2] = sx / k; tmp[i * 2 + 1] = sz / k; } }
+      D.set(tmp);
+    }
+    this.soft = D; this.cen = [cx, cz]; this.softTopo = t;
+  }
+
+  // ── 렌더 배열 작성: P+E 에 발효 팽창 / 오븐 스프링을 정점 단위로 더한다 ──
+  //  - 높이: 외곽선까지의 거리(림 거리)로 만든 두 겹 돔(좁은 폭: 팔·꼭짓점도 통통 / 넓은 폭: 중심부 전체 볼륨) + 완만한 비대칭
+  //  - XZ: 외곽선 평활화(모서리 둥글어짐) + 중심에서 바깥으로 약간 팽창. 윗면 벽(림)은 아래쪽 바닥보다 더 퍼진다 → 통통한 옆면
+  //  - 균일 scale 이 아니다. 모든 값에 상한이 있어 삼각형이 뒤집히지 않는다.
   render(out, d) {
     const P = this.P, E = this.E, n = this.topo.n, top = this.topo.top;
     const f = d.ferment || 0, bk = d.bake || 0, pot = d.fermentPotential ?? 0;
     const g = f * pot + 0.25 * pot * ss(0.05, 0.5, Math.min(bk, 1.2));
-    const bub = 0.014 * ss(0.1, 0.8, Math.min(bk, 1.3));
-    if (g > 1e-4 || bub > 0) this.ensureRim();
-    const dome = this.dome, nz = this.nz, rise0 = Math.min(0.62, 0.1 + 0.3 * (this.Rin || 1)), capH = 0.9 * (this.Rin || 1);
+    if (g > 1e-4) { this.ensureRim(); this.ensureSoft(); }
+    const dome = this.dome, dist = this.rimDist, Rin = this.Rin || 1, soft = this.soft, cen = this.cen, m = this.topo.m;
+    const dcap = Math.max(0.2, Rin * 0.55), rise0 = Math.min(0.5, 0.14 + 0.34 * Rin), capH = 1.05 * Math.max(0.35, Rin);
+    const gs = Math.min(1, g), swell = 0.07 * gs;
     for (let i = 0; i < n; i++) {
-      const i3 = i * 3; let y = Math.max(0, P[i3 + 1] + E[i3 + 1]);
-      if (top[i] && dome) {
-        const dm = dome[i];
-        if (g > 1e-4) { y = y * (1 + 0.9 * g * dm) + g * rise0 * dm; y = capH * Math.tanh(y / capH); }   // 중심부가 봉긋하게(모양이 클수록 더 두툼), 림은 고정. 높이는 너비의 약 45% 로 부드럽게 제한 → 달걀처럼 솟지 않음
-        if (bub > 0) y += bub * nz[i] * dm * Math.min(1, y / 0.1);
-        if (y < 0) y = 0;
+      const i3 = i * 3; let x = P[i3] + E[i3], z = P[i3 + 2] + E[i3 + 2], y = Math.max(0, P[i3 + 1] + E[i3 + 1]);
+      if (g > 1e-4 && soft) {
+        let ti = i, wb = 1; if (!top[i]) { if (m && i >= m) { ti = i - m; wb = 0.45; } else ti = -1; }     // 바닥 정점은 짝이 되는 윗면 정점의 변위를 약하게 따른다
+        if (ti >= 0) { x += (soft[ti * 2] * gs + (P[ti * 3] - cen[0]) * swell) * wb; z += (soft[ti * 2 + 1] * gs + (P[ti * 3 + 2] - cen[1]) * swell) * wb; }
+        if (top[i] && dist[i] < 1e8) {
+          const dl = Math.pow(Math.sin(Math.min(1, dist[i] / dcap) * Math.PI / 2), 0.85), dg = dome[i], mix = 0.6 * dl + 0.4 * dg;
+          const asym = 1 + 0.13 * Math.sin(2.3 * x + 0.7 * z + 1.1) + 0.09 * Math.sin(1.7 * z - 1.9 * x + 0.4);                 // 위치에 따라 조금씩 다른 부풀기
+          const cp = Math.max(capH, 2.5 * y + 0.25); y = y * (1 + 0.5 * g * mix) + g * rise0 * mix * asym; y = cp * Math.tanh(y / cp);     // 원래 높이에 비례한 상한: 이미 두꺼운 반죽도 ×1.5~2 로 부푼다
+        }
       }
-      out[i3] = P[i3] + E[i3]; out[i3 + 1] = y; out[i3 + 2] = P[i3 + 2] + E[i3 + 2];
+      out[i3] = x; out[i3 + 1] = y; out[i3 + 2] = z;
     }
   }
 }

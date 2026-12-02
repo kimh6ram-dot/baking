@@ -125,7 +125,7 @@ export class World {
     this.doughY += (ty - this.doughY) * k; this.dough.group.position.y = this.doughY;
     this.dough.swirl = this.mixVisual.swirl; this.fx.update(dt);
     this.dough.update(d, dt, time); this.decor.sync(d.decor); this.decor.update(dt); this.path.update(dt); this.cutterFx.update(dt, BOARD_TOP); this.updateContactShadow(d);
-    this.mixVisual.group.visible = this.mixMode; this.mixVisual.update(d, dt, time);
+    this.mixVisual.group.visible = this.mixMode; const dm = this.dough.computeDims(d, 0); this.mixVisual.update(d, dt, time, { R: dm.R * 0.85, H: dm.H * 0.5 }); this.mixVisual.melt(d, this.dough.solidMeshes, dt);
     // 믹싱 중엔 도마를 크게: 투명한 볼 너머로 도마의 뒤쪽 모서리(수평선)가 비치지 않게
     const bx = this.mixMode ? 3.2 : 1, bz = this.mixMode ? 3.5 : 1; this.board.scale.x += (bx - this.board.scale.x) * k; this.board.scale.z += (bz - this.board.scale.z) * k;
     if (this.spatula.visible) { const s = this.spatula, k2 = 1 - Math.exp(-10 * dt); s.rotation.x += (this.leanT.x - s.rotation.x) * k2; s.rotation.z += (this.leanT.y - s.rotation.z) * k2; }

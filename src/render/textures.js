@@ -82,9 +82,9 @@ export function crustTexture() {
   const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, S, S); g.globalCompositeOperation = 'lighter';
   const wrapDraw = fn => { for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { g.save(); g.translate(ox, oy); fn(); g.restore(); } };
-  for (let i = 0; i < 70; i++) { const x = rnd(0, S), y = rnd(0, S), r = rnd(14, 34); wrapDraw(() => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(0,0,255,0.35)'); gr.addColorStop(1, 'rgba(0,0,255,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }); }
-  for (let i = 0; i < 520; i++) { const x = rnd(0, S), y = rnd(0, S), r = rnd(0.8, 2.6); wrapDraw(() => { g.fillStyle = 'rgba(255,0,0,0.9)'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }); }
-  for (let k = 0; k < 26; k++) {                     // 짧게 갈라진 선 (가지치기)
+  for (let i = 0; i < 40; i++) { const x = rnd(0, S), y = rnd(0, S), r = rnd(30, 70); wrapDraw(() => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(0,0,255,0.35)'); gr.addColorStop(1, 'rgba(0,0,255,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }); }
+  for (let i = 0; i < 60; i++) { const x = rnd(0, S), y = rnd(0, S), r = rnd(0.8, 2.2); wrapDraw(() => { g.fillStyle = 'rgba(255,0,0,0.9)'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }); }
+  for (let k = 0; k < 3; k++) {                     // 짧게 갈라진 선 (가지치기)
     let x = rnd(0, S), y = rnd(0, S), a = rnd(0, 6.28); const len = rnd(10, 34);
     wrapDraw(() => { let px = x, py = y, pa = a; g.strokeStyle = 'rgba(0,255,0,0.95)'; g.lineCap = 'round';
       for (let s = 0; s < 6; s++) { g.lineWidth = Math.max(0.7, 2.0 - s * 0.25); const nx = px + Math.cos(pa) * len / 6, ny = py + Math.sin(pa) * len / 6; g.beginPath(); g.moveTo(px, py); g.lineTo(nx, ny); g.stroke(); px = nx; py = ny; pa += rnd(-0.6, 0.6);

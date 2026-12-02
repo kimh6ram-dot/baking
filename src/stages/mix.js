@@ -8,7 +8,8 @@ import { BY_ID } from '../data/ingredients.js';
 import { BOWL_FLOOR, BOWL_INNER_R } from '../render/world.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const NEED = 16;           // 섞임 100%에 필요한 (가중) 이동 거리
+const NEED = 15;           // 섞임 100%에 필요한 (가중) 이동 거리 — 원을 그리며 5~8초 저으면 완성
+const MAX_RATE = 7;        // 초당 인정하는 최대 유효 이동량 (너무 빠른 휘젓기로 즉시 완성되는 것 방지)
 const MAX_STEP = 0.5;      // 한 이벤트로 인정하는 최대 이동 (순간이동 방지)
 const LOCK_MIX = 0.02;     // 이 이상 섞이면 맛 변경 불가
 const TOUCH_LIFT = 70;     // 터치: 손가락에 가려지지 않게 재료를 손가락 위쪽(px)에 둔다
@@ -31,11 +32,11 @@ function computePhase(d) { if (recommended(d)) return 'ing'; return d.flavorChos
 function clampBowl(p) { const r = Math.hypot(p.x, p.z); if (r > BOWL_INNER_R) { p.x *= BOWL_INNER_R / r; p.z *= BOWL_INNER_R / r; } return p; }
 // 주걱 끝이 닿는 재료 표면 높이 (가루 더미 / 섞인 반죽)
 function surfaceH(ctx, x, z) {
-  const mv = ctx.world.mixVisual, dm = ctx.world.dough; let h = mv.pileHeightAt(x, z);
+  const mv = ctx.world.mixVisual, dm = ctx.world.dough; let h = Math.max(mv.pileHeightAt(x, z), mv.puddleHeightAt(x, z));
   if (dm.mesh.visible) { const { R, H } = dm.dims, r = Math.hypot(x, z) / Math.max(R, 0.1); if (r < 1) h = Math.max(h, H * Math.sqrt(1 - r * r)); }
   return h;
 }
-const tipY = (ctx, x, z) => BOWL_FLOOR + Math.max(0.06, surfaceH(ctx, x, z) - 0.1);     // 끝이 재료 속에 살짝 잠김
+const tipY = (ctx, x, z) => BOWL_FLOOR + Math.max(0.05, surfaceH(ctx, x, z) - 0.06);     // 끝이 재료 표면에 닿아 살짝 잠김(공중에 뜨지 않음)
 // 포인터 → 재료가 떠 있는 높이 평면 위의 월드 좌표 (터치는 손가락 위쪽)
 function heldPoint(ctx, e) {
   const ev = { clientX: e.clientX, clientY: e.clientY - (e.pointerType === 'touch' ? TOUCH_LIFT : 0) };
@@ -62,7 +63,7 @@ export const mixStage = {
 
   hint: ctx => {
     const d = ctx.state.dough;
-    if (mx.phase === 'mix') return d.mixed ? '다 섞였어요! 다음으로 가요' : (d.mix <= LOCK_MIX ? '주걱으로 저어서 반죽을 만들어보세요' : '계속 돌려요');
+    if (mx.phase === 'mix') return d.mixed ? '다 섞였어요! 다음으로 가요' : (d.mix <= LOCK_MIX ? '맛은 섞기 전까지 바꿀 수 있어요. 주걱으로 저어보세요' : '계속 돌려요');
     if (mx.phase === 'flavor') return '하나만 골라요';
     if (mx.held) return MATS[mx.held].hint;
     const r = recommended(d); return r ? `다음은 ${MATS[r].name}! 아래에서 골라요` : '';
@@ -86,7 +87,7 @@ export const mixStage = {
     const finish = () => { mx.held = null; mx.panelKey = ''; };
     if (kind === 'flour') {
       fx.equip('flour', {
-        key: 'flour', amount: 150, rate: 55, pps: 120, color: '#F5F0E4', size: [0.022, 0.018], progress: mx.prog.flour || 0,
+        key: 'flour', amount: 150, rate: 55, pps: 120, color: '#F5F0E4', size: [0.013, 0.011], progress: mx.prog.flour || 0,
         onStart: () => { if (!d.ingredients.flour) { for (let i = 0; i < 3; i++) addIngredient(d, 'flour'); addIngredient(d, 'sugar'); for (let i = 0; i < 2; i++) addIngredient(d, 'yeast'); mx.prog.flour = 0; } },   // 설탕·이스트: 내부 자동 처리
         onProgress: f => { mx.prog.flour = f; }, onDone: () => { mx.prog.flour = 1; finish(); },
       });
@@ -190,20 +191,24 @@ export const mixStage = {
       }
       if (mx.phase !== 'mix' || mx.busy) return;
       const p = ctx.engine.groundAt(ctx.engine.ndc(e), BOWL_FLOOR + 0.6); if (!p) return;
-      mx.drag = { prev: clampBowl(p) }; mx.dirMemory = 0;
+      mx.drag = { prev: clampBowl(p), t: performance.now() }; mx.dirMemory = 0;
       ctx.world.toolTarget.set(mx.drag.prev.x, tipY(ctx, mx.drag.prev.x, mx.drag.prev.z), mx.drag.prev.z);
     },
     move(ctx, e) {
       const dr = mx.drag; if (!dr) return;
       if (dr.held) { const p = heldPoint(ctx, e); if (p) ctx.world.fx.aim(p.x, p.z); return; }
       const raw = ctx.engine.groundAt(ctx.engine.ndc(e), BOWL_FLOOR + 0.6); if (!raw) return;
-      const p = clampBowl(raw), prev = dr.prev, w = ctx.world;
+      const inBowl = Math.hypot(raw.x, raw.z) <= BOWL_INNER_R * 1.02, p = clampBowl(raw), prev = dr.prev, w = ctx.world, now = performance.now(), dtE = clamp((now - (dr.t || now)) / 1000, 0.008, 0.1); dr.t = now;
       w.toolTarget.set(p.x, tipY(ctx, p.x, p.z), p.z);
       const dx = p.x - prev.x, dz = p.z - prev.z, dist = Math.hypot(dx, dz);
       if (dist < 0.004) return;                                     // 정지 = 진행 없음
       const lean = Math.min(0.38, dist * 7); w.leanT.set(-lean * dz / dist, lean * dx / dist);     // 이동 방향 반대로 손잡이가 처진다
       const d = ctx.state.dough; dr.prev = p;
       if (d.params.total === 0) return;
+      const mvv = w.mixVisual, touching = inBowl && (mvv.contactAt(p.x, p.z) || mvv.contactAt(prev.x, prev.z) || (w.dough.mesh.visible && Math.hypot(p.x, p.z) < w.dough.dims.R * 1.1));     // 재료에 실제로 닿은 이동만 인정(볼 밖/빈 바닥은 무효)
+      if (!touching) return;
+      if (!mvv.batter.active && d.mix < 0.72) mvv.ensureBatter(d, [0.9, 0.85, 0.7]);
+      mvv.batter.stir(p.x, p.z, dx, dz);
       const step = Math.min(dist, MAX_STEP), r = Math.hypot(prev.x, prev.z);
       // 회전 성분: 중심 기준 각도 변화 (부호 = 시계/반시계)
       const dth = Math.atan2(prev.x * p.z - prev.z * p.x, prev.x * p.x + prev.z * p.z);
@@ -211,7 +216,7 @@ export const mixStage = {
       // 같은 방향으로 계속 도는 정도 (왔다갔다 문지르기보다 원을 그릴 때 더 크게 인정)
       mx.dirMemory = mx.dirMemory * 0.9 + Math.sign(dth) * 0.1;
       const coherence = 0.55 + 0.45 * Math.min(1, Math.abs(mx.dirMemory) * 2);
-      const gain = (arc + 0.2 * step) * coherence;
+      const gain = Math.min((arc + 0.2 * step) * coherence, MAX_RATE * dtE);
       const need = NEED * (1 + 0.5 * d.params.firmness) * (1 + d.params.total / 900) * (1.15 - 0.3 * d.params.softness);
       d.mix = Math.min(1, d.mix + gain / need);
       if (d.mix > 0.985) d.mix = 1;

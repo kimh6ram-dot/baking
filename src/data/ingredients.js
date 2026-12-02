@@ -9,7 +9,7 @@ export const INGREDIENTS = [
   { id: 'water',  hidden: true, name: '물',       icon: '💧', kind: 'liquid', unit: 50, max: 250, color: '#BFDDEA', tint: 0.05, wet: 1.0, unitLabel: 'ml' },
   { id: 'egg',    name: '계란',     icon: '🥚', kind: 'liquid', unit: 50, max: 150, color: '#F0C040', tint: 1.2, wet: 0.75, unitLabel: 'g' },
   { id: 'sugar',  hidden: true, name: '설탕',     icon: '🧂', kind: 'powder', unit: 20, max: 100, color: '#FFFDF5', tint: 0.5, wet: 0,    unitLabel: 'g' },
-  { id: 'butter', name: '버터',     icon: '🧈', kind: 'solid',  unit: 25, max: 100, color: '#FBDA5C', tint: 0.8, wet: 0.1,  unitLabel: 'g', solid: { count: 1, size: [0.34, 0.2, 0.26], melt: 0.65 } },
+  { id: 'butter', name: '버터',     icon: '🧈', kind: 'solid',  unit: 25, max: 100, color: '#FBDA5C', tint: 0.8, wet: 0.1,  unitLabel: 'g', solid: { count: 1, size: [0.44, 0.26, 0.34], melt: 0.65 } },
   { id: 'yeast',  hidden: true, name: '이스트',   icon: '🟤', kind: 'powder', unit: 3,  max: 12,  color: '#C9A66B', tint: 2.0, wet: 0,    unitLabel: 'g' },
   { id: 'cocoa',  name: '코코아',   icon: '🍫', kind: 'powder', unit: 15, max: 90,  color: '#5A3220', tint: 16, wet: 0,   unitLabel: 'g' },
   { id: 'berry',  name: '딸기',     icon: '🍓', kind: 'powder', unit: 20, max: 60,  color: '#E8688A', tint: 15,  wet: 0,    unitLabel: 'g' },

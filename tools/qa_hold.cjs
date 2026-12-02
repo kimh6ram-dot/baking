@@ -49,7 +49,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
   s = await S(); ok(s.btns[1].includes('done'), '계란 완료'); await click('egg').catch(() => {});
 
   console.log('=== 우유 ===');
-  await click('milk'); await p.waitForTimeout(400); const m0 = await scr(0, 0.2); await down(m0); await p.waitForTimeout(900); await shot(p, `h_${MODE}_milk`); s = await S(); ok(s.parts > 5, `우유 입자 낙하 (${s.parts})`);
+  await click('milk'); await p.waitForTimeout(400); const m0 = await scr(0, 0.2); await down(m0); await p.waitForTimeout(900); await shot(p, `h_${MODE}_milk`); s = await S(); ok(await p.evaluate(() => __game.world.fx.stream.mesh.visible), '우유 줄기 표시');
   await p.waitForFunction(() => __game.state.dough.ingredients.milk && !__game.world.fx.held, null, { timeout: 12000 }); await up(); await p.waitForTimeout(600); s = await S(); ok(s.btns[2].includes('done'), '우유 완료');
 
   console.log('=== 버터 ===');
@@ -67,7 +67,8 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
   s = await S(); console.log(' ', s.title, '|', s.hint); ok(s.spatula && s.title.includes('섞어'), '주걱 활성 + "재료를 섞어주세요."');
   const cv = await (await p.$('#gl')).boundingBox(), cx = cv.x + cv.width / 2, cy = cv.y + cv.height * 0.58;
   const circle = async (r, turns) => { await down({ x: cx + r, y: cy }); for (let i = 1; i <= 36 * turns; i++) { const a = i / 36 * Math.PI * 2; await move({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7 }); } await up(); };
-  for (let k = 0; k < 14 && !(await p.evaluate(() => __game.state.dough.mixed)); k++) { await circle(80, 1); if (k === 1) await shot(p, `h_${MODE}_stir`); }
+  for (let k = 0; k < 30 && !(await p.evaluate(() => __game.state.dough.mixed)); k++) { await circle(80, 1); if (k === 1) await shot(p, `h_${MODE}_stir`); }
+  console.log('   mix', await p.evaluate(() => { const g = __game; return JSON.stringify({ mix: g.state.dough.mix, batter: g.world.mixVisual.batter.active, hint: document.getElementById('hint').textContent }); }));
   await p.waitForTimeout(1200); s = await S(); ok(s.next, '섞기 완료 → 다음 활성'); await shot(p, `h_${MODE}_mixed`);
   const before = await p.evaluate(() => ({ flavor: __game.state.dough.flavor, solids: __game.state.dough.solids.length, total: __game.state.dough.params.total }));
   await p.click('#btn-next'); await p.waitForTimeout(1200);
