@@ -21,6 +21,8 @@ const SOLID_GEO = {
 
 // 굽기 질감 셰이더 조각 (MeshLambertMaterial 확장)
 const CRUST_DECL = `#include <common>
+varying vec3 vWN;
+uniform float uGloss;
 uniform float uBake;
 uniform vec3 uFlavor;
 uniform sampler2D uCrust;`;
@@ -34,7 +36,7 @@ if (uBake > 0.0) {
 
 // 맛별 구움색(가장자리/표면에 입혀지는 색). 기본 반죽색은 유지한 채 이쪽으로 점진적으로 변한다
 const hexToRgbLocal = h => { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
-const FLAVOR_CRUST = { plain: [0.80, 0.50, 0.22], choco: [0.20, 0.12, 0.07], matcha: [0.33, 0.34, 0.14], berry: [0.66, 0.38, 0.27] };
+const FLAVOR_CRUST = { plain: [0.72, 0.40, 0.14], choco: [0.20, 0.12, 0.07], matcha: [0.33, 0.34, 0.14], berry: [0.60, 0.30, 0.20] };
 // 맛별 굽기 질감 가중치 [기공, 갈라짐, 얼룩]
 const FLAVOR_TEX = { plain: [1, 1, 1], choco: [0.9, 1.6, 0.8], matcha: [1.6, 0.8, 0.9], berry: [0.9, 0.8, 1.9] };
 
@@ -47,14 +49,17 @@ export class DoughMesh {
       const x = TOPO.U[i * 3], y = TOPO.U[i * 3 + 1], z = TOPO.U[i * 3 + 2];
       this.noise[i] = Math.sin(x * 3.1 + y * 2.3) * 0.5 + Math.sin(z * 4.7 + x * 1.9) * 0.35 + (Math.random() * 2 - 1) * 0.15;
     }
-    this.mat = new THREE.MeshPhongMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true, specular: 0x2b2216, shininess: 22 });   // 은은한 광택(우유빵 윤기)
+    this.mat = new THREE.MeshPhongMaterial({ map: doughTexture(), color: 0xffffff, vertexColors: true, specular: 0x6e5c46, shininess: 30 });   // 은은한 광택(우유빵 윤기)
     // 굽기 질감: 기공(R)·작은 갈라짐(G)·노릇한 얼룩(B) 마스크를 굽기 정도(uBake)에 따라 점진적으로 드러낸다
-    this.uBake = { value: 0 }; this.uFlavor = { value: new THREE.Vector3(1, 1, 1) }; this.uCrust = { value: crustTexture() };
+    this.uGloss = { value: 0.3 }; this.uBake = { value: 0 }; this.uFlavor = { value: new THREE.Vector3(1, 1, 1) }; this.uCrust = { value: crustTexture() };
     this.mat.onBeforeCompile = sh => {
-      sh.uniforms.uBake = this.uBake; sh.uniforms.uFlavor = this.uFlavor; sh.uniforms.uCrust = this.uCrust;
+      sh.uniforms.uGloss = this.uGloss; sh.uniforms.uBake = this.uBake; sh.uniforms.uFlavor = this.uFlavor; sh.uniforms.uCrust = this.uCrust;
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', CRUST_DECL)
-        .replace('#include <map_fragment>', CRUST_APPLY);
+        .replace('#include <map_fragment>', CRUST_APPLY)
+        .replace('#include <specularmap_fragment>', `#include <specularmap_fragment>
+  specularStrength *= uGloss * mix(0.22, 1.0, smoothstep(0.3, 0.85, vWN.y));       // 윗면은 계란물 바른 듯 윤기, 옆면은 은은하게`);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', 'varying vec3 vWN;\n#include <common>').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWN = normalize(mat3(modelMatrix) * normal);');
     };
     this.mesh = new THREE.Mesh(this.geo, this.mat); this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
     this.group.add(this.mesh);
@@ -131,6 +136,7 @@ export class DoughMesh {
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
     }
     this.updateColors(d, body); this.uBake.value = d.bake || 0;
+    this.uGloss.value = d.bake > 0.001 ? 0.28 + 0.5 * ss(0.1, 0.6, d.bake) * (1 - 0.5 * ss(1.1, 1.6, d.bake)) : 0.1 + 0.3 * (d.knead || 0);      // 구울수록 윗면 윤기↑(과하지 않게), 많이 치댄 반죽은 촉촉한 광택
     const fl = FLAVOR_TEX[d.flavor] || FLAVOR_TEX.plain; this.uFlavor.value.set(fl[0], fl[1], fl[2]);   // 맛에 따라 기공/갈라짐/얼룩 강도가 달라진다
     this.syncSolids(d);
   }
@@ -147,7 +153,7 @@ export class DoughMesh {
     let yMax = 1e-3; for (let i = 0; i < n; i++) if (top[i] && A[i * 3 + 1] > yMax) yMax = A[i * 3 + 1];
     for (let i = 0; i < n; i++) {
       // 가장자리(림 거리)와 높은 곳이 먼저/더 진하게 구워지고, 중앙 낮은 곳과 바닥은 덜 구워진다 → 맛의 기본색(분홍/초록/갈색)이 일부 남는다
-      const bi = top[i] ? b * (0.5 + 0.25 * (A[i * 3 + 1] / yMax) + 0.6 * Math.exp(-dist[i] / 0.32) + 0.14 * nz[i]) : b * 0.4;
+      const hy = A[i * 3 + 1] / yMax, bi = top[i] ? b * (0.4 + 1.0 * Math.pow(hy, 0.7) + 0.1 * nz[i]) : b * 0.25;     // 윗면(높은 곳)은 진한 황금갈색, 옆면(낮은 곳)은 밝은 빵색
       const s1 = ss(0, 0.9, bi) * 0.92, s2 = ss(1.0, 1.5, bi), a = ao(i);
       for (let k = 0; k < 3; k++) { let c = base[k] + (crust[k] - base[k]) * s1; c += (char[k] - c) * s2; col[i * 3 + k] = c * a; }
     }
@@ -180,8 +186,8 @@ export class DoughMesh {
     const now = performance.now() / 1000, e = ss(0.2, 0.72, d.mix), A = this.arr, { R, H } = this.dims;
     for (let i = 0; i < d.solids.length; i++) {
       const s = d.solids[i], mesh = this.solidMeshes[i], spec = BY_ID[s.type].solid, sz = spec.size;
-      let k = 1;
-      if (s.type === 'butter') k = 1 - spec.melt * ss(0.3, 1, d.mix);
+      let k = 1, ky = 1, kx = 1;
+      if (s.type === 'butter') { const m = ss(0.08, 0.45, d.mix); k = 1 - m * m; ky = 1 - m; kx = 1 + 0.4 * m; mesh.visible = !d.body && m < 0.98; }     // 섞이면서 납작하게 퍼지며 녹아 사라진다(0.45 이후 형상 없음). 데이터(d.ingredients.butter)는 그대로
       if (d.body && s.bind) {                                       // 변형된 표면을 따라 이동
         const b = s.bind, w = b.w, a = b.a * 3, bb = b.b * 3, c = b.c * 3;
         const x = w[0] * A[a] + w[1] * A[bb] + w[2] * A[c], y = w[0] * A[a + 1] + w[1] * A[bb + 1] + w[2] * A[c + 1], z = w[0] * A[a + 2] + w[1] * A[bb + 2] + w[2] * A[c + 2];
@@ -192,7 +198,7 @@ export class DoughMesh {
         const sa = (this.swirl || 0) * 0.8 * (1 - e), cs = Math.cos(sa), sn = Math.sin(sa), sx0 = s.scatter[0] * cs - s.scatter[1] * sn, sz0 = s.scatter[0] * sn + s.scatter[1] * cs, landY = Math.max(0.02, (this.pileFn ? this.pileFn(sx0, sz0) : 0)) + sz[1] * 0.5 * k;      // 쌓인 가루 표면 위에 안착 (공중에 뜨거나 관통하지 않음)
         mesh.position.set(lerp(sx0, hx, e), lerp(landY, hy, e) + drop * (1 - e), lerp(sz0, hz, e));
       }
-      mesh.scale.set(sz[0] * k, sz[1] * k, sz[2] * k);
+      mesh.scale.set(sz[0] * k * kx, Math.max(0.001, sz[1] * k * ky), sz[2] * k * kx);
     }
   }
 }

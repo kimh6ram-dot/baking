@@ -32,12 +32,14 @@ const measure = `(() => { const m = __game.world.dough.mesh, a = m.geometry.attr
       await p.waitForFunction(() => __game.state.dough.shape && __game.state.dough.shape !== 'none' && __game.state.dough.shapeOutline, null, { timeout: 9000 }).catch(() => {}); await p.waitForTimeout(2600);
     }
     await shot(p, `bread_${sh}_0_cut`); const cut = await p.evaluate(measure); console.log('  P max', await p.evaluate(() => { const b = __game.state.dough.body; let m = 0; for (let i = 0; i < b.topo.n; i++) if (b.topo.top[i]) m = Math.max(m, b.P[i*3+1]); return [m.toFixed(3), __game.state.dough.ferment, __game.state.dough.bake, b.topo.m, Math.max(...b.E)].join(' '); })); console.log('  성형 직후', JSON.stringify(cut));
+    const bv = () => p.evaluate(() => ({ vis: __game.world.dough.solidMeshes.filter(m => m.visible).length, data: !!__game.state.dough.ingredients.butter })); let bb = await bv(); ok(bb.vis === 0 && bb.data, `성형 후 버터 형상 0개 (데이터 유지: ${bb.data})`);
     ok(cut.maxY >= 0.28, `성형 두께 충분 (maxY ${cut.maxY} ≈ ${(cut.maxY * 5).toFixed(1)}cm)`);
     await p.click('#btn-next'); await p.waitForTimeout(300);
     console.log('  bake', await p.evaluate(() => __game.state.dough.bake)); await shot(p, `bread_${sh}_1_before`);
     const before = await p.evaluate(measure);
     await p.waitForFunction(() => __game.state.dough.bake >= 0.62, null, { timeout: 40000 }); await p.waitForTimeout(400); await shot(p, `bread_${sh}_2_after`);
     const after = await p.evaluate(measure); console.log('  굽기 전', JSON.stringify(before), '\n  굽기 후', JSON.stringify(after));
+    bb = await bv(); ok(bb.vis === 0, `굽기 후 버터 형상 ${bb.vis}개`);
     ok(after.nan === 0 && before.nan === 0, '정점 NaN 없음');
     ok(after.maxY / Math.max(before.maxY, 1e-3) >= 1.5, `높이 ${before.maxY} → ${after.maxY} (×${(after.maxY / Math.max(before.maxY, 1e-3)).toFixed(2)}, 목표 ≥1.5)`);
     ok(after.V > before.V * 1.4, `부피 ${before.V} → ${after.V} (×${(after.V / Math.max(before.V, 1e-3)).toFixed(2)})`);

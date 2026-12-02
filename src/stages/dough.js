@@ -75,7 +75,7 @@ export const doughStage = {
             const n = Math.ceil(len / SUB);
             for (let s = 1; s <= n; s++) {                          // 서브스텝: 정점이 뒤집히거나 찢어지지 않게
               const f = s / n; kn.phase += len / n * 9;
-              d.body.dragAt(kn.last.x + vx * f, kn.last.z + vz * f, vx / n, vz / n, { rf: 0.5, phase: kn.phase, el: 0.2 + 0.3 * d.params.firmness });
+              d.body.dragAt(kn.last.x + vx * f, kn.last.z + vz * f, vx / n, vz / n, { rf: 0.5, phase: kn.phase, knead: d.knead, el: 0.2 + 0.3 * d.params.firmness });
             }
             d.knead = clamp(d.knead + len * 0.05);
           }

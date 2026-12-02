@@ -181,7 +181,7 @@ export class DoughBody {
 
   // ── 드래그: 손가락 방향으로 반죽이 밀려가며 늘어남. 이웃 높이의 볼록결합(풍상 확산) → 새 극값/스파이크가 생기지 않는다 ──
   dragAt(cx, cz, mx, mz, o = {}) {
-    const { rf = 0.5, el = 0.3, phase = 0 } = o;
+    const { rf = 0.5, el = 0.3, phase = 0, knead = 0 } = o;
     const m = Math.hypot(mx, mz); if (m < 1e-6) return;
     const P = this.P, E = this.E, top = this.topo.top, { nStart, nList } = this.topo, ux = mx / m, uz = mz / m, zr = rf * 1.5;
     this.collect(cx, cz, zr);
@@ -199,10 +199,11 @@ export class DoughBody {
     for (let k = 0; k < tc; k++) {
       const i = T[k], i3 = i * 3; if (!top[i]) continue;
       const d = Math.hypot(P[i3] - cx, P[i3 + 2] - cz), w = 1 - ss(0, 1, d / zr);
-      const dy = out[k] - P[i3 + 1], y = out[k] + 0.01 * Math.sin(phase + d * 16) * w * clamp(P[i3 + 1] / 0.25);   // 부드러운 굴곡/주름
-      P[i3 + 1] = Math.max(0, y); E[i3 + 1] += dy * el * 0.5;
+      const dy = out[k] - P[i3 + 1], y = out[k] + 0.012 * (1 - 0.8 * knead) * Math.sin(phase + d * 16) * w * clamp(P[i3 + 1] / 0.25);   // 눌린 주름: 치댈수록 약해짐
+      const ahead = ((P[i3] - cx) * ux + (P[i3 + 2] - cz) * uz) / zr;   // 진행 방향 앞쪽은 살짝 접히듯 솟았다가(탄성) 가라앉는다
+      P[i3 + 1] = Math.max(0, y); E[i3 + 1] += dy * el * 0.5 + (ahead > 0 ? 0.35 : -0.15) * Math.min(m, 0.1) * w * Math.abs(ahead) * 0.5;
     }
-    this.smooth(0.15); this.updateScale(); this.eActive = true; this.dirty = true;
+    this.smooth(0.15 + 0.2 * knead); this.updateScale(); this.eActive = true; this.dirty = true;
   }
 
   // ── 밀대: 밀대 선분(길이 2*halfL, 방향 ax,az)이 지나간 영역만 점진적으로 gMin 까지 낮아진다. 면적은 부피 보존식으로 넓어짐 ──
@@ -320,7 +321,7 @@ export class DoughBody {
     if (g > 1e-4) { this.ensureRim(); this.ensureSoft(); }
     const dome = this.dome, dist = this.rimDist, Rin = this.Rin || 1, soft = this.soft, cen = this.cen, m = this.topo.m;
     const dcap = Math.max(0.2, Rin * 0.55), rise0 = Math.min(0.5, 0.14 + 0.34 * Rin), capH = 1.05 * Math.max(0.35, Rin);
-    const gs = Math.min(1, g), swell = 0.07 * gs;
+    const gs = Math.min(1, g), swell = 0.07 * gs, lump = (d.baked || bk > 0 ? 0 : 0.016) * (1 - Math.min(1, d.knead || 0));
     for (let i = 0; i < n; i++) {
       const i3 = i * 3; let x = P[i3] + E[i3], z = P[i3 + 2] + E[i3 + 2], y = Math.max(0, P[i3 + 1] + E[i3 + 1]);
       if (g > 1e-4 && soft) {
@@ -332,7 +333,8 @@ export class DoughBody {
           const cp = Math.max(capH, 2.5 * y + 0.25); y = y * (1 + 0.5 * g * mix) + g * rise0 * mix * asym; y = cp * Math.tanh(y / cp);     // 원래 높이에 비례한 상한: 이미 두꺼운 반죽도 ×1.5~2 로 부푼다
         }
       }
-      out[i3] = x; out[i3 + 1] = y; out[i3 + 2] = z;
+      if (lump > 0 && top[i]) y += lump * (Math.sin(7.3 * x + 3.1 * z) + 0.8 * Math.sin(5.1 * z - 4.7 * x + 1.3) + 0.5 * Math.sin(12 * x + 9 * z)) * Math.min(1, y / 0.12);     // 덜 치댄 반죽의 울퉁불퉁함: 치댈수록 매끈해진다
+      out[i3] = x; out[i3 + 1] = Math.max(0, y); out[i3 + 2] = z;
     }
   }
 }
