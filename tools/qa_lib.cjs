@@ -9,7 +9,7 @@ exports.shot = (p, n) => p.screenshot({ path: path.join(ROOT, 'screenshot', n + 
 exports.makeChecker = () => { const c = { fails: 0, ok(cond, msg) { console.log((cond ? '  ✓ ' : '  ✗ ') + msg); if (!cond) c.fails++; } }; return c; };
 
 // 새 페이지 + 입력 헬퍼. touch=true 면 CDP 터치 이벤트로 같은 조작을 한다.
-exports.open = async (b, { touch = false, w = 390, h = 844, dsf = 1 } = {}) => {
+exports.open = async (b, { touch = false, w = +process.env.QA_W || 390, h = +process.env.QA_H || 844, dsf = 1 } = {}) => {
   const p = await (await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dsf, hasTouch: touch, isMobile: touch })).newPage();
   const errs = []; p.on('pageerror', e => { errs.push(e.message); console.log('PAGEERR', e.message); });
   await p.goto(URL); await p.waitForTimeout(700); await p.click('#btn-start'); await p.waitForTimeout(900);

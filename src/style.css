@@ -121,3 +121,45 @@ a.btn { display: inline-flex; }
 /* 세로가 짧은 화면 */
 @media (max-height: 700px) { #head { min-height: 58px; padding-bottom: 8px; } #title { font-size: 20px; } .ing, .ing.big { min-height: 54px; } .ing .ic { font-size: 21px; } #top { padding-top: calc(8px + env(safe-area-inset-top, 0px)); } .btn { height: 44px; min-height: 44px; } }
 @media (max-height: 560px) { #hint { display: none; } #head { min-height: 40px; } }
+
+/* ═════════════ 반응형: 태블릿 세로 / PC 가로 ═════════════
+ * 게임 로직은 공통이고 화면 배치만 바뀐다. 기기(UA)가 아니라 실제 viewport 크기·방향으로 판단한다.
+ *  - 모바일 세로: 위 기본 레이아웃 그대로
+ *  - 태블릿 세로(≥600px): 같은 세로형을 조금 더 넓게
+ *  - PC/가로(≥1024px & landscape): 왼쪽 큰 3D 플레이 영역 + 오른쪽 도구 사이드바 (2열) */
+@media (min-width: 600px) and (orientation: portrait) { :root { --app-max-width: 640px; --content-width: 360px; } #head { padding-top: 10px; } }
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  :root { --app-max-width: 1560px; --content-width: 300px; }
+  #app { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 23%, 360px); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "top top" "head head" "view side"; column-gap: 16px; padding: 0 24px 22px; box-shadow: none; }
+  #top { grid-area: top; padding: 18px 0 6px; max-width: 520px; width: 100%; margin: 0 auto; }
+  #head { grid-area: head; padding: 4px 0 14px; min-height: 0; }
+  #title { font-size: 26px; } #hint { font-size: 15px; margin-top: 4px; }
+  #view { grid-area: view; margin: 0; min-height: 0; }
+  #bottom { grid-area: side; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  #bottom::-webkit-scrollbar { display: none; }
+  #panel { flex: 0 1 auto; }
+  .ing-grid, .ing-grid.deco { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 0; }
+  .ing, .ing.big { min-height: 84px; gap: 5px; font-size: 15px; } .ing .ic { font-size: 30px; }
+  .ing-grid.deco .ing { min-height: 64px; font-size: 14px; gap: 4px; } .ing-grid.deco .ic { font-size: 24px; }
+  .ing-grid.tools .ing, .ing-grid.shapes .ing { min-height: 92px; }
+  .sw { width: 22px; height: 22px; }
+  #nav { flex-direction: column; gap: 10px; margin-top: auto; }
+  #tool-slot { order: -1; flex-wrap: wrap; } #tool-slot .btn.tool.icon { flex: 1; width: auto; height: 46px; }
+  #btn-reset { height: var(--button-height-secondary); } #btn-next { flex: none; width: 100%; height: 54px; font-size: 17px; }
+  .btn.tool { flex: 1; }
+  /* 결과: 오른쪽 사이드에 이름 입력 · 저장 · 공유 · 다시 만들기 (저장 이미지는 세로 공유용 규격 그대로) */
+  #result { grid-area: side; padding: 0; align-self: end; display: block; }
+  #result.hidden { display: none; }
+  .res-card { gap: 12px; } .res-btns { flex-direction: column; gap: 10px; } .res-btns .btn, .res-btns .btn.main { flex: none; width: 100%; height: 52px; }
+  .res-card input { height: 52px; }
+  #bake-pop { font-size: clamp(26px, 2.4vw, 38px); padding: 26px 42px; }
+  /* 메인 화면: 왼쪽 큰 빵 이미지 · 오른쪽 제목/문구/시작 */
+  #app.in-intro { display: block; padding: 0; }
+  #app.in-intro #view { position: absolute; margin: 0; left: calc(50% - 36px); top: 50%; height: min(78vh, 720px); width: auto; aspect-ratio: 402 / 603; transform: translate(-100%, -50%); }
+  #intro { padding: 0 0 0 calc(50% + 36px); justify-content: center; align-items: flex-start; gap: 30px; }
+  #intro .title-block { text-align: left; } #intro .title-block h1 { font-size: 52px; line-height: 1.2; } #intro .title-block p { font-size: 18px; margin-top: 12px; }
+  #intro .btn.big { width: 300px; max-width: none; height: 56px; font-size: 18px; }
+}
+@media (min-width: 1024px) and (orientation: landscape) and (max-height: 720px) { #top { padding-top: 10px; } #head { padding-bottom: 8px; } #title { font-size: 22px; } .ing, .ing.big { min-height: 72px; } #app { padding-bottom: 14px; } }
+@media (min-width: 2200px) and (orientation: landscape) { :root { --app-max-width: 1800px; } }

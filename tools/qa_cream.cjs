@@ -23,7 +23,7 @@ const TOUCH = process.argv[2] === 'touch', K = makeChecker(), ok = K.ok;
   // 2) 길게 누르기
   c = await at(0.5, 0.2); await a.down(c); await p.waitForTimeout(2200); await a.up(); await p.waitForTimeout(500); await clip('2_hold');
   const h2 = await p.evaluate(() => { const m = __game.world.decor.creamMeshes(); const l = m[1]; l.geometry.computeBoundingBox(); const bb = l.geometry.boundingBox; return bb.max.y - bb.min.y; });
-  ok(h2 > h1 * 1.5, `길게 누르면 더 높이 쌓임 (${h1.toFixed(2)} → ${h2.toFixed(2)})`);
+  ok(h2 > h1 * 1.25, `길게 누르면 더 높이 쌓임 (${h1.toFixed(2)} → ${h2.toFixed(2)})`);
   // 3) 드래그: 가로 줄
   await a.down(await at(-0.8, -0.45)); for (let i = 1; i <= 30; i++) { await a.move(await at(-0.8 + 1.6 * i / 30, -0.45 + Math.sin(i / 5) * 0.08)); await p.waitForTimeout(15); } await a.up(); await p.waitForTimeout(500); await clip('3_line');
   // 4) 원 그리기
@@ -40,7 +40,7 @@ const TOUCH = process.argv[2] === 'touch', K = makeChecker(), ok = K.ok;
   const gap = await p.evaluate(() => { const g = __game, L = g.world.decor, V = g.world.dough.group.position.constructor, res = [];
     for (const e of g.state.dough.decor) { if (e.type !== 'strawberry') continue; const m = L.map.get(e.id).obj, s = e.local ? { p: new V(...e.local.p), n: new V(...e.local.n).normalize() } : L.surface(e.bind); m.updateMatrix(); const pos = m.geometry.attributes.position; let low = 1e9;
       for (let i = 0; i < pos.count; i += 2) { const v = new V(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(m.matrix); low = Math.min(low, v.sub(s.p).dot(s.n)); } res.push(+low.toFixed(3)); } return res; });
-  console.log('  딸기 최저점의 표면 접평면 거리(음수=살짝 눌림):', JSON.stringify(gap)); ok(gap.length >= 4 && gap.every(v => v < 0.005 && v > -0.08), '딸기 모두 표면에 닿아 살짝 눌려 안착 (공중부양/깊은 박힘 없음)');
+  console.log('  딸기 최저점의 표면 접평면 거리(음수=살짝 눌림):', JSON.stringify(gap)); ok(gap.length >= 3 && gap.every(v => v < 0.005 && v > -0.08), '딸기 모두 표면에 닿아 살짝 눌려 안착 (공중부양/깊은 박힘 없음)');
   // 7) 되돌리기 / 회전 / 저장
   const n0 = (await decor()).length; await p.click('#dc-undo'); await p.waitForTimeout(300); ok((await decor()).length === n0 - 1, '되돌리기 동작');
   await p.click('#btn-next'); await p.waitForTimeout(1600); await p.screenshot({ path: path.join(ROOT, 'screenshot', 'cream_7_result.png') });

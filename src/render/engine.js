@@ -40,8 +40,8 @@ export class Engine {
     const v = this.view, cam = this.camera;
     const vf = THREE.MathUtils.degToRad(cam.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * aspect);
     const pitch = THREE.MathUtils.degToRad(clampN(v.pitch + this.orbitPitch, 18, 84));
-    const fitH = v.fitH ?? v.fitW * Math.sin(pitch) + 1.2;
-    const dist = Math.max(v.fitW / 2 / Math.tan(hf / 2), fitH / 2 / Math.tan(vf / 2)) * 1.08 / (capture ? 1.4 : this.zoom);
+    const wide = aspect > 1.15, fW = v.fitW, fitH = v.fitH ?? v.fitW * Math.sin(pitch) + (wide ? 0.7 : 1.2);      // 가로 화면: 세로 여유만 줄여 대상이 더 크게 (찌그러짐 없이 거리·aspect 로 대응)
+    const dist = Math.max(fW / 2 / Math.tan(hf / 2), fitH / 2 / Math.tan(vf / 2)) * 1.08 / (capture ? 1.4 : this.zoom);
     const az = (v.az || 0) + v.sway * Math.sin(this.time * 0.45) + this.orbitAz;     // v.az: 단계별 기본 방위각(결과의 3/4 시점)
     const look = new THREE.Vector3(...v.look);
     const pos = look.clone().add(new THREE.Vector3(Math.sin(az) * Math.cos(pitch), Math.sin(pitch), Math.cos(az) * Math.cos(pitch)).multiplyScalar(dist));
