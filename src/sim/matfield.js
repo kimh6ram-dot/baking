@@ -1,0 +1,256 @@
+// 재료·반죽 "위치 기반" 시뮬레이션: 보울/도마 위의 80×80 2.5D 높이장.
+//  각 셀(한 변 PX)에 재료별 높이(=부피/셀면적)를 따로 저장한다:
+//    Fd 마른 가루(밀가루+맛 분말) · L 액체(우유·흰자·녹은 버터) · Dg 젖은 반죽 · Yk 노른자 덩어리
+//    Cy/Cb/Cf 노른자·버터·맛 가루의 색 농도(재료를 따라 움직이고 섞이며 퍼진다) · S 주걱이 최근 휘저은 정도 · Ee 탄성 변위(스프링)
+//  - 투입: 실제로 떨어진 위치의 셀에 질량을 더한다 (중앙으로 자동 이동 없음)
+//  - 섞기/치대기: 주걱·손이 지나간 셀의 질량을 이동 방향으로 "보존 이송"한다 (앞에 쌓이고 뒤에 골이 생김). 접촉하지 않은 셀은 그대로.
+//  - 흐름: 가루=안식각, 액체=표면장력 이상의 높이차만 낮은 곳으로, 반죽=점성(큰 높이차만) → 임의로 원형으로 복원되지 않는다
+//  - 젖음: 주걱이 휘저은 곳의 가루+액체만 반죽(Dg)으로 변한다. 섞임 정도는 이 상태에서 계산한다 (마우스 이동 거리가 아님)
+//  - 렌더: 높이 → 메시 정점, 조성 → 색 텍스처. 내부 데이터와 보이는 형태가 같은 배열이다.
+import * as THREE from 'three';
+
+export const N = 80, E = 1.62, PX = (2 * E) / N, AREA = PX * PX, GV = 72;
+// 'amount' 한 단위가 만드는 질량(셀 높이의 합). 반죽 총 부피 ≈ 0.8 이 되도록 맞춘 값
+export const KMASS = { flour: 1.79, milk: 2.44, yolk: 10, white: 30, butter: 58, powder: 1.79 };
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const gi = x => (x + E) / PX - 0.5;                       // 월드 → 셀 좌표(셀 중심 기준)
+const cx = i => (i + 0.5) * PX - E;                       // 셀 → 월드
+const hexRGB = h => { const c = new THREE.Color(h); const o = c.getRGB({}, THREE.SRGBColorSpace); return [o.r, o.g, o.b]; };
+const C_FLOUR = hexRGB('#FBF4E2'), C_MILK = hexRGB('#FFFDF7'), C_DOUGH0 = hexRGB('#EFE3C2'), C_YOLK = hexRGB('#F5A00A'), C_YTINT = hexRGB('#F6B224'), C_BUTTER = hexRGB('#FBD95A');
+export const FIELDS = ['Fd', 'L', 'Dg', 'Yk', 'Cy', 'Cb', 'Cf'];
+const MOB = { Fd: 0.5, L: 1.0, Dg: 0.85, Yk: 0.7, Cy: 1.0, Cb: 1.0, Cf: 1.0 };      // 주걱에 얼마나 잘 밀리는가
+
+export class MatField {
+  constructor(parent) {
+    const n = N * N; this.n = n;
+    for (const k of FIELDS) this[k] = new Float32Array(n);
+    this.S = new Float32Array(n); this.Ee = new Float32Array(n); this.Ev = new Float32Array(n);
+    this.T = {}; for (const k of FIELDS) this.T[k] = new Float32Array(n); this.D1 = new Float32Array(n); this.D2 = new Float32Array(n);
+    this.grain = new Float32Array(n); for (let i = 0; i < n; i++) this.grain[i] = 1 + (Math.random() - 0.5) * 0.04;
+    const cv = this.canvas = document.createElement('canvas'); cv.width = cv.height = N; this.cx2 = cv.getContext('2d'); this.img = this.cx2.createImageData(N, N);
+    const tex = this.tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.generateMipmaps = false; tex.minFilter = tex.magFilter = THREE.LinearFilter;
+    const geo = this.geo = new THREE.PlaneGeometry(2 * E, 2 * E, GV, GV); geo.rotateX(-Math.PI / 2);
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ map: tex, alphaTest: 0.5, specular: 0x2a241c, shininess: 26 }));
+    this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.position.y = 0.003; parent.add(this.mesh);
+    this.mode = 'bowl'; this.flavorColor = [0.6, 0.7, 0.4]; this.butter = []; this.mass0 = 0; this.stirred = false;
+    this.stats = { M: 0, Fd: 0, L: 0, Dg: 0, Yk: 0, q: 0, even: 1, mix: 0, area: 0, thick: 0 }; this.statT = 0; this.dirty = true; this.t = 0; this.lump = 0; this.doughColor = [0.9, 0.85, 0.7]; this.mixProg = 0;
+    this.bnd = { x0: 0, x1: 0, z0: 0, z1: 0 };
+  }
+  reset() { for (const k of FIELDS) this[k].fill(0); this.S.fill(0); this.Ee.fill(0); this.Ev.fill(0); this.butter = []; this.mass0 = 0; this.stirred = false; this.mixProg = 0; this.dirty = true; this.stats.mix = 0; }
+
+  // ── 영역 ──
+  inside(x, z) { return this.mode === 'bowl' ? Math.hypot(x, z) <= 1.55 : (Math.abs(x) <= 1.55 && Math.abs(z) <= 1.55); }
+  clampPos(x, z) { if (this.mode === 'bowl') { const r = Math.hypot(x, z); if (r > 1.52) { x *= 1.52 / r; z *= 1.52 / r; } return [x, z]; } return [clamp(x, -1.55, 1.55), clamp(z, -1.55, 1.55)]; }
+  cellOK(i, j) { return i >= 0 && j >= 0 && i < N && j < N && this.inside(cx(i), cx(j)); }
+
+  // ── 질량 더하기 (보존): 점/원반 ──
+  splat(arr, x, z, m) {
+    [x, z] = this.clampPos(x, z); const gx = gi(x), gz = gi(z), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
+    const put = (a, b, w) => { if (a >= 0 && b >= 0 && a < N && b < N) arr[b * N + a] += m * w; };
+    put(i, j, (1 - fx) * (1 - fz)); put(i + 1, j, fx * (1 - fz)); put(i, j + 1, (1 - fx) * fz); put(i + 1, j + 1, fx * fz);
+  }
+  disc(arr, x, z, R, total) {
+    [x, z] = this.clampPos(x, z); const ri = Math.ceil(R / PX) + 1, ci = Math.round(gi(x)), cj = Math.round(gi(z)); let sw = 0; const list = [];
+    for (let j = cj - ri; j <= cj + ri; j++) for (let i = ci - ri; i <= ci + ri; i++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const d = Math.hypot(cx(i) - x, cx(j) - z) / R; if (d >= 1) continue; const w = (1 - d * d); list.push([j * N + i, w]); sw += w; }
+    if (sw <= 0) { this.splat(arr, x, z, total); return; } for (const [p, w] of list) arr[p] += total * w / sw;
+  }
+  addFlour(x, z, m, powder = false) { this.splat(this.Fd, x, z, m); if (powder) this.splat(this.Cf, x, z, m); this.mass0 += m; this.dirty = true; }
+  addMilk(x, z, m) { this.disc(this.L, x, z, 0.1, m); this.mass0 += m; this.dirty = true; }
+  addEgg(x, z) { this.disc(this.Yk, x, z, 0.19 * 1.1, KMASS.yolk); this.disc(this.L, x, z, 0.5, KMASS.white); this.mass0 += KMASS.yolk + KMASS.white; this.dirty = true; }
+  addButter(x, z, sd) { const [px, pz] = this.clampPos(x, z); const b = { x: px, z: pz, vol: 1, sd }; this.butter.push(b); sd.melt = 0; this.mass0 += KMASS.butter; return b; }
+  removeFlavor() { // 맛을 바꿀 때: 분말 색 농도와 그만큼의 마른 가루를 제거 (섞기 전에만 가능)
+    let sc = 0; for (let p = 0; p < this.n; p++) sc += this.Cf[p]; if (sc <= 0) return;
+    for (let p = 0; p < this.n; p++) { const c = this.Cf[p]; if (c <= 0) continue; const take = Math.min(this.Fd[p], c); this.Fd[p] -= take; this.Cf[p] = 0; }
+    this.mass0 = Math.max(0, this.mass0 - sc); this.dirty = true;
+  }
+
+  // ── 높이/접촉 ──
+  total(p) { return this.Fd[p] + this.L[p] + this.Dg[p] + this.Yk[p]; }
+  surf(p) { return this.total(p) + this.Ee[p] * Math.min(1, this.Dg[p] * 6); }
+  heightAt(x, z) {
+    const gx = gi(x), gz = gi(z), i = Math.floor(gx), j = Math.floor(gz); if (i < 0 || j < 0 || i >= N - 1 || j >= N - 1) return 0;
+    const fx = gx - i, fz = gz - j, p = j * N + i;
+    return this.surf(p) * (1 - fx) * (1 - fz) + this.surf(p + 1) * fx * (1 - fz) + this.surf(p + N) * (1 - fx) * fz + this.surf(p + N + 1) * fx * fz;
+  }
+  coverAt(x, z, r = 0.3, th = 0.03) {                                // (x,z) 주변 반경 r 안에 재료가 있는가
+    const ci = Math.round(gi(x)), cj = Math.round(gi(z)), ri = Math.round(r / PX);
+    for (let dj = -ri; dj <= ri; dj += 2) for (let di = -ri; di <= ri; di += 2) { if (di * di + dj * dj > ri * ri) continue; const i = ci + di, j = cj + dj; if (i >= 0 && j >= 0 && i < N && j < N && this.total(j * N + i) > th) return true; }
+    return false;
+  }
+  doughAt(x, z, r = 0.3, th = 0.06) { const ci = Math.round(gi(x)), cj = Math.round(gi(z)), ri = Math.round(r / PX); for (let dj = -ri; dj <= ri; dj += 2) for (let di = -ri; di <= ri; di += 2) { if (di * di + dj * dj > ri * ri) continue; const i = ci + di, j = cj + dj; if (i >= 0 && j >= 0 && i < N && j < N && this.Dg[j * N + i] > th) return true; } return false; }
+
+  // ── 보존 이송: (px,pz) 주변 반경 R 의 재료를 이동량 (mx,mz) 쪽으로 민다. gain: 얼마나 잘 따라오는가 ──
+  push(px, pz, mx, mz, o = {}) {
+    const len = Math.hypot(mx, mz); if (len < 1e-5) return; const { R = 0.5, gain = 0.5, only = null, kdisp = 1.25, stir = 1 } = o;
+    const cap = 0.4, k = len > cap ? cap / len : 1; mx *= k; mz *= k;
+    const ks = only || FIELDS, T = this.T; for (const f of ks) T[f].set(this[f]);
+    const ri = Math.ceil(R / PX) + 1, ci = Math.round(gi(px)), cj = Math.round(gi(pz)), dx = mx * kdisp, dz = mz * kdisp;
+    for (let j = Math.max(0, cj - ri); j <= Math.min(N - 1, cj + ri); j++) for (let i = Math.max(0, ci - ri); i <= Math.min(N - 1, ci + ri); i++) {
+      const x = cx(i), z = cx(j), d = Math.hypot(x - px, z - pz); if (d >= R) continue; let w = 1 - d / R; w = w * w * (3 - 2 * w); const p = j * N + i;
+      if (this.total(p) < 1e-4) continue;
+      this.S[p] = Math.max(this.S[p], clamp(w * 1.4 * stir, 0, 1));
+      for (const f of ks) { const v = this[f][p]; if (v <= 0) continue; const mv = v * clamp(w * gain * MOB[f] * 1.6, 0, 0.9); if (mv <= 0) continue; T[f][p] -= mv; this.splat(T[f], x + dx * (0.6 + 0.4 * w), z + dz * (0.6 + 0.4 * w), mv); }
+    }
+    for (const f of ks) this[f].set(T[f]);
+    for (const b of this.butter) { const d = Math.hypot(b.x - px, b.z - pz); if (d < R) { let w = 1 - d / R; w = w * w * (3 - 2 * w); const [nx, nz] = this.clampPos(b.x + dx * w * 0.7, b.z + dz * w * 0.7); b.x = nx; b.z = nz; this.S[Math.round(gi(b.z)) * N + Math.round(gi(b.x))] = 1; } }
+    this.stirred = true; this.dirty = true;
+  }
+
+  // ── 매 프레임: 흐름 · 젖음 · 노른자 터짐 · 버터 녹음 · 탄성 ──
+  update(d, dt) {
+    dt = Math.min(dt, 0.05); this.t += dt; const fr = dt * 60, { Fd, L, Dg, Yk, Cy, Cb, Cf, S, Ee, Ev, D1 } = this;
+    // 1) 흐름 (4이웃, 보존). 높이 = 고체 합(가루+반죽+노른자) / 액체는 그 위 높이를 일부 반영
+    const flow = (arr, surfFn, rep, rate, maxFrac) => {
+      D1.fill(0);
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const p = j * N + i, m = arr[p]; if (m <= 1e-5) continue; const s0 = surfFn(p); let out = 0; const nb = [[i - 1, j, p - 1], [i + 1, j, p + 1], [i, j - 1, p - N], [i, j + 1, p + N]], fl = [0, 0, 0, 0];
+        for (let q = 0; q < 4; q++) { const [a, b, pq] = nb[q]; if (!this.cellOK(a, b)) continue; const df = s0 - surfFn(pq) - rep; if (df > 0) { fl[q] = df * rate * fr; out += fl[q]; } }
+        if (out <= 0) continue; const sc = out > m * maxFrac ? m * maxFrac / out : 1;
+        for (let q = 0; q < 4; q++) if (fl[q] > 0) { const v = fl[q] * sc; D1[p] -= v; D1[nb[q][2]] += v; }
+      }
+      for (let p = 0; p < this.n; p++) arr[p] = Math.max(0, arr[p] + D1[p]);
+    };
+    for (let k = 0; k < 4; k++) flow(Fd, p => Fd[p] + Dg[p] + Yk[p], 0.035, 0.3, 0.55);
+    this.blur(Fd, 0.05 * fr);                                                        // 가루 더미 꼭대기가 바늘처럼 솟지 않게 아주 약하게 퍼짐(보존)                        // 가루: 안식각 (경사가 가파른 곳만 흘러내림)
+    for (let k = 0; k < 2; k++) flow(Dg, p => Dg[p] + Fd[p] + Yk[p], 0.045, 0.2, 0.4);                          // 반죽: 점성 (큰 높이차만, 골을 천천히 메움)
+    flow(L, p => L[p] + 0.5 * Yk[p] - 0.2 * (Fd[p] + Dg[p]), 0.012, 0.25, 0.4);           // 액체: 표면장력 이상이면 낮은 곳으로 (밀가루 더미를 피해 흐름)
+    // 2) 젖음: 휘저은 곳의 가루+액체 → 반죽 (질량 보존)
+    for (let p = 0; p < this.n; p++) {
+      const s = S[p]; if (s <= 0.01) continue; S[p] = s * Math.exp(-1.6 * dt);
+      const f = Fd[p], l = L[p];
+      if (f > 1e-4 && l > 1e-4) { const t = Math.min(f, l / 0.8) * (1 - Math.exp(-1.6 * s * dt)); Fd[p] -= t; L[p] -= 0.8 * t; Dg[p] += 1.8 * t; }
+      if (Dg[p] > 0.02) {                                                          // 젖은 반죽은 닿은 액체/가루를 계속 빨아들이며 치대진다 (휘저은 곳만)
+        const a = L[p] * (1 - Math.exp(-1.6 * s * dt)), c = Fd[p] * (1 - Math.exp(-1.0 * s * dt)); L[p] -= a; Fd[p] -= c; Dg[p] += a + c;
+      }
+      if (Yk[p] > 1e-4 && s > 0.25) { const b = Yk[p] * (1 - Math.exp(-5 * s * dt)); Yk[p] -= b; L[p] += b; Cy[p] += b; }       // 주걱에 닿은 노른자가 터져 주변에 섞인다
+    }
+    // 2.5) 마무리: 반죽이 어느 정도 만들어지면, 반죽 가까이에 남은 마른 가루는 반죽이 굴러가며 자연스럽게 흡수한다 (멀리 떨어진 가루는 그대로)
+    const gather = ss(0.65, 0.97, this.mixProg);
+    if (gather > 0.01) {
+      const R = 2, k = 1 - Math.exp(-0.7 * gather * dt);
+      for (let j = R; j < N - R; j++) for (let i = R; i < N - R; i++) { const p = j * N + i; if (Fd[p] < 1e-4) continue; let near = 0; for (let dj = -R; dj <= R && !near; dj++) for (let di = -R; di <= R; di++) if (Dg[p + dj * N + di] > 0.05) { near = 1; break; } if (near) { const c = Fd[p] * k + Math.min(Fd[p], 0.002); Dg[p] += c; Fd[p] -= c; if (Fd[p] < 0) { Dg[p] += Fd[p]; Fd[p] = 0; } } }
+    }
+    // 3) 색 농도 섞임 (주걱이 휘저은 곳은 이웃과 색을 나눠 갖는다)
+    this.diffuseTints(dt);
+    // 4) 버터: 휘저어질수록 녹아 액체로 스며든다
+    for (const b of this.butter) {
+      if (b.vol <= 0) continue; const p = Math.round(gi(b.z)) * N + Math.round(gi(b.x)), s = S[p] || 0, wet = this.Dg[p] + this.L[p] > 0.05 ? 1 : 0;
+      const m = Math.min(b.vol, (0.012 * wet + 0.5 * s * s) * dt); if (m <= 0) { b.sd.melt = 1 - b.vol; continue; }
+      b.vol -= m; const mass = m * KMASS.butter; this.disc(L, b.x, b.z, 0.22, mass); this.disc(Cb, b.x, b.z, 0.22, mass); b.sd.melt = 1 - b.vol; if (b.vol < 0.03) { b.vol = 0; b.sd.melt = 1; }
+    }
+    // 5) 탄성 스프링 (눌린 자국이 부드럽게 일부 복원; 영구 변형은 질량 이동으로 이미 반영됨)
+    for (let p = 0; p < this.n; p++) { if (Ee[p] === 0 && Ev[p] === 0) continue; Ev[p] += (-90 * Ee[p] - 11 * Ev[p]) * dt; Ee[p] = clamp(Ee[p] + Ev[p] * dt, -0.2, 0.2); if (Math.abs(Ee[p]) < 1e-4 && Math.abs(Ev[p]) < 1e-3) { Ee[p] = 0; Ev[p] = 0; } }
+    this.dirty = true;
+  }
+  blur(arr, c) {
+    const D = this.D2; D.fill(0); c = Math.min(c, 0.2);
+    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const p = j * N + i; if (arr[p] <= 1e-5 && arr[p + 1] <= 1e-5 && arr[p + N] <= 1e-5) continue; for (const q of [p + 1, p + N]) { const f = (arr[p] - arr[q]) * c * 0.5; D[p] -= f; D[q] += f; } }
+    for (let p = 0; p < this.n; p++) arr[p] = Math.max(0, arr[p] + D[p]);
+  }
+  diffuseTints(dt) {
+    const { S, D1 } = this, arrs = [this.Cy, this.Cb, this.Cf];
+    for (const a of arrs) {
+      D1.fill(0);
+      for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) {
+        const p = j * N + i; const s = S[p]; const c = 0.004 + 0.12 * s + 0.12 * ss(0.6, 0.95, this.mixProg); if (a[p] <= 0 && a[p - 1] <= 0 && a[p + 1] <= 0 && a[p - N] <= 0 && a[p + N] <= 0) continue;
+        const tp = this.total(p); if (tp < 1e-3) continue;
+        for (const q of [p + 1, p + N]) { const tq = this.total(q); if (tq < 1e-3) continue; const cc = Math.max(c, 0.004 + 0.12 * S[q]) * 0.5, flux = (a[p] / tp - a[q] / tq) * cc * Math.min(tp, tq) * dt * 60; D1[p] -= flux; D1[q] += flux; }
+      }
+      for (let p = 0; p < this.n; p++) a[p] = Math.max(0, a[p] + D1[p]);
+    }
+  }
+
+  // ── 통계 / 섞임 정도 ──
+  computeStats(dough) {
+    const { Fd, L, Dg, Yk, Cy, Cb, Cf } = this; let sF = 0, sL = 0, sD = 0, sY = 0, area = 0, th = 0, nT = 0, mean = 0, x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+    const tint = new Float32Array(this.n);
+    for (let p = 0; p < this.n; p++) {
+      sF += Fd[p]; sL += L[p]; sD += Dg[p]; sY += Yk[p]; const t = Fd[p] + L[p] + Dg[p] + Yk[p];
+      if (t > 0.04) { area++; const i = p % N, j = (p / N) | 0; const x = cx(i), z = cx(j); if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      if (Dg[p] > 0.06) { th += Dg[p]; nT++; }
+      if (t > 0.05) { const v = clamp((Cy[p] + Cb[p]) / t * 3); tint[p] = v; mean += v; }
+    }
+    const M = sF + sL + sD + sY, cnt = Math.max(1, area); mean /= cnt; let dev = 0; for (let p = 0; p < this.n; p++) if (this.total(p) > 0.05) dev += Math.abs(tint[p] - mean); dev /= cnt;
+    const q = M > 1e-3 ? sD / M : 0, even = 1 - clamp(dev * 3.5), mix = this.stirred ? clamp((q / 0.87) * (0.96 + 0.04 * even)) : 0;
+    this.stats = { M, Fd: sF, L: sL, Dg: sD, Yk: sY, q, even, mix, area: area * AREA, thick: nT ? th / nT : 0 }; this.bnd = { x0, x1, z0, z1 }; this.mixProg = mix; return this.stats;
+  }
+  thicknessCm() { return this.stats.thick * 5; }
+
+  // 남은 가루/액체/노른자를 반죽으로 확정 (섞기를 마치고 다음 단계로 갈 때). 위치와 형태는 그대로 유지, 질량 보존
+  finalize() {
+    const { Fd, L, Dg, Yk } = this; for (let p = 0; p < this.n; p++) { const f = Fd[p], l = L[p], y = Yk[p]; if (f + l + y > 0) { Dg[p] += f + l + y; Fd[p] = L[p] = Yk[p] = 0; } }
+    for (const b of this.butter) { if (b.vol > 0) { this.disc(Dg, b.x, b.z, 0.22, b.vol * KMASS.butter); b.vol = 0; b.sd.melt = 1; } }
+    this.dirty = true;
+  }
+  // 테스트/되돌아오기용: 보울 안에 재료를 한 번에 놓는다 (위치는 인자로)
+  seedDemo(flavorMass = 0) {
+    this.reset(); this.addFlour(-0.15, 0.05, 268); this.addMilk(0.35, 0.1, 122); this.addEgg(-0.2, 0.3); if (flavorMass) this.addFlour(0, -0.1, flavorMass, true);
+    for (let k = 0; k < 40; k++) this.update({}, 0.05);
+  }
+
+  // ── 반죽 도구 (도마 위, 'board' 모드) ──
+  // 손가락 누르기: 접촉 지점이 눌리고 눌린 질량은 주변 고리로 밀려난다 (총량 보존). 탄성 변위는 별도로 스프링 복원.
+  press(px, pz, rad, rate, dt, floor = 0.25) {
+    const ri = Math.ceil(rad * 2.2 / PX) + 1, ci = Math.round(gi(px)), cj = Math.round(gi(pz)), cells = [];
+    let removed = 0, sw = 0; const ring = [];
+    for (let j = Math.max(1, cj - ri); j <= Math.min(N - 2, cj + ri); j++) for (let i = Math.max(1, ci - ri); i <= Math.min(N - 2, ci + ri); i++) {
+      const d = Math.hypot(cx(i) - px, cx(j) - pz), p = j * N + i;
+      if (d < rad) { const w = 1 - ss(0, 1, d / rad), h = this.Dg[p]; if (h > floor) { const dy = Math.min((h - floor) * w * (1 - Math.exp(-rate * dt)) * 0.5, 0.02); this.Dg[p] -= dy; removed += dy; } if (h > 0.06) this.Ee[p] = Math.min(this.Ee[p], -0.16 * w); }       // 소성(영구) 눌림은 조금, 탄성 눌림은 크게(손을 떼면 스프링으로 복원)
+      else if (d < rad * 2.1) { const w = ss(rad, rad * 1.3, d) * (1 - ss(rad * 1.6, rad * 2.1, d)); if (w > 0 && this.Dg[p] > 0.02) { ring.push([p, w]); sw += w; } }
+    }
+    if (removed > 0 && sw > 0) for (const [p, w] of ring) this.Dg[p] += removed * w / sw; else if (removed > 0) { this.Dg[Math.round(gi(pz)) * N + Math.round(gi(px))] += removed; }
+    this.dirty = true; return removed;
+  }
+  // 반죽 잡고 끌기: 잡은 지점 주변의 반죽이 이동 방향으로 끌려온다 (점성 있게 일부 따라오고 가장자리가 늘어남)
+  drag(px, pz, mx, mz, R = 0.55) { this.blur(this.Dg, 0.1); this.push(px, pz, mx, mz, { R, gain: 0.5, only: ['Dg', 'Cy', 'Cb', 'Cf', 'L', 'Fd', 'Yk'], kdisp: 1.0, stir: 0.3 }); for (let q = 0; q < 1; q++) { const ri = Math.ceil(R / PX), ci = Math.round(gi(px + mx)), cj = Math.round(gi(pz + mz)); for (let j = Math.max(0, cj - ri); j <= Math.min(N - 1, cj + ri); j++) for (let i = Math.max(0, ci - ri); i <= Math.min(N - 1, ci + ri); i++) { const d = Math.hypot(cx(i) - px - mx, cx(j) - pz - mz); if (d < R) { const p = j * N + i; this.Ee[p] = clamp(this.Ee[p] + 0.004 * (1 - d / R), -0.2, 0.2); } } } }
+  // 밀대: 가로 선분(길이 2*halfL) 아래의 반죽을 gMin 까지 누르고, 눌린 질량은 진행 방향(앞쪽)으로 밀려나 면적이 늘어난다 (보존)
+  roll(cxp, czp, dz, halfL = 1.1, gMin = 0.24, hw = 0.14) {
+    const sgn = dz >= 0 ? 1 : -1, ci = Math.round(gi(cxp)), cj = Math.round(gi(czp)), ri = Math.ceil(halfL / PX), rj = Math.ceil((hw + 0.1) / PX); let any = 0;
+    for (let j = Math.max(1, cj - rj); j <= Math.min(N - 2, cj + rj); j++) for (let i = Math.max(1, ci - ri); i <= Math.min(N - 2, ci + ri); i++) {
+      const x = cx(i), z = cx(j), u = Math.abs(x - cxp), v = Math.abs(z - czp); if (u > halfL) continue;
+      const w = (1 - ss(halfL - 0.25, halfL, u)) * (1 - ss(hw * 0.5, hw + 0.1, v)), p = j * N + i, h = this.Dg[p]; if (w <= 0 || h <= gMin) continue;
+      const dy = (h - gMin) * w * clamp(Math.abs(dz) * 6, 0.1, 0.8); this.Dg[p] -= dy; any += dy;
+      const lat = (x - cxp) / halfL; this.splat(this.Dg, x + lat * 0.05, z + sgn * (0.26 + 0.1 * (1 - w)), dy * 0.85); this.splat(this.Dg, x + (lat >= 0 ? 1 : -1) * 0.12, z, dy * 0.15);
+    }
+    this.dirty = true; return any;
+  }
+  // 치댄 정도에 따른 표면 정돈: 높이의 아주 작은 요철만 완화 (외곽선은 건드리지 않는다)
+  smoothDough(amount) {
+    const { Dg, D1 } = this; D1.fill(0);
+    for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const p = j * N + i; if (Dg[p] < 0.12) continue; for (const q of [p + 1, p + N]) { if (Dg[q] < 0.12) continue; const f = (Dg[p] - Dg[q]) * amount * 0.5; D1[p] -= f; D1[q] += f; } }
+    for (let p = 0; p < this.n; p++) Dg[p] += D1[p]; this.dirty = true;
+  }
+
+  // ── 스냅샷 (단계 되돌리기용) ──
+  snapshot() { const o = { butter: this.butter.map(b => ({ ...b })), mass0: this.mass0, stirred: this.stirred }; for (const k of FIELDS) o[k] = this[k].slice(); return o; }
+  restore(o) { for (const k of FIELDS) this[k].set(o[k]); this.S.fill(0); this.Ee.fill(0); this.Ev.fill(0); this.butter = o.butter.map(b => ({ ...b })); this.mass0 = o.mass0; this.stirred = o.stirred; this.dirty = true; }
+
+  // ── 다음 단계(모양/굽기)용 외곽선: 반죽 높이 iso 등고선 중 가장 큰 덩어리 ──
+  heightFn() { const H = new Float32Array(this.n); for (let p = 0; p < this.n; p++) H[p] = this.Dg[p] + this.Fd[p] + this.L[p] * 0.5 + this.Yk[p]; return H; }
+  smoothed(H, it = 2) { const A = H.slice(), B = new Float32Array(this.n); for (let k = 0; k < it; k++) { for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const p = j * N + i; B[p] = (A[p] * 4 + A[p - 1] + A[p + 1] + A[p - N] + A[p + N]) / 8; } A.set(B); } return A; }
+  sampleH(H, x, z) { const gx = clamp(gi(x), 0, N - 1.001), gz = clamp(gi(z), 0, N - 1.001), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, p = j * N + i; return H[p] * (1 - fx) * (1 - fz) + H[p + 1] * fx * (1 - fz) + H[p + N] * (1 - fx) * fz + H[p + N + 1] * fx * fz; }
+
+  // ── 렌더 ──
+  render(dough, ev) {
+    const { Fd, L, Dg, Yk, Cy, Cb, Cf } = this, px = this.img.data, fc = this.flavorColor, dc = dough || this.doughColor;
+    for (let p = 0, o = 0; p < this.n; p++, o += 4) {
+      const f = Fd[p], l = L[p], g = Dg[p], y = Yk[p], t = f + l + g + y;
+      if (t < 0.012) { px[o] = 240; px[o + 1] = 232; px[o + 2] = 210; px[o + 3] = 0; continue; }
+      const cdo = [C_DOUGH0[0] + (dc[0] - C_DOUGH0[0]) * ev, C_DOUGH0[1] + (dc[1] - C_DOUGH0[1]) * ev, C_DOUGH0[2] + (dc[2] - C_DOUGH0[2]) * ev];
+      let r = (f * C_FLOUR[0] + l * C_MILK[0] + g * cdo[0] + y * C_YOLK[0]) / t, gg = (f * C_FLOUR[1] + l * C_MILK[1] + g * cdo[1] + y * C_YOLK[1]) / t, b = (f * C_FLOUR[2] + l * C_MILK[2] + g * cdo[2] + y * C_YOLK[2]) / t;
+      const ty = Math.min(0.8, Cy[p] / t * 2.4), tb = Math.min(0.7, Cb[p] / t * 2.2), tf = Math.min(0.92, Cf[p] / t * 3);
+      r += (C_YTINT[0] - r) * ty; gg += (C_YTINT[1] - gg) * ty; b += (C_YTINT[2] - b) * ty; r += (C_BUTTER[0] - r) * tb; gg += (C_BUTTER[1] - gg) * tb; b += (C_BUTTER[2] - b) * tb; r += (fc[0] - r) * tf * (1 - 0.5 * ev); gg += (fc[1] - gg) * tf * (1 - 0.5 * ev); b += (fc[2] - b) * tf * (1 - 0.5 * ev);
+      const k = this.grain[p]; px[o] = clamp(r * k) * 255; px[o + 1] = clamp(gg * k) * 255; px[o + 2] = clamp(b * k) * 255; px[o + 3] = ss(0.012, 0.045, t) * 255;
+    }
+    this.cx2.putImageData(this.img, 0, 0); this.tex.needsUpdate = true;
+    const pos = this.geo.attributes.position, lump = this.lump;
+    for (let v = 0; v < pos.count; v++) {
+      const x = pos.getX(v), z = pos.getZ(v), gx = clamp(gi(x), 0, N - 1.001), gz = clamp(gi(z), 0, N - 1.001), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, p = j * N + i;
+      const h = (q) => this.Fd[q] + this.L[q] + this.Dg[q] + this.Yk[q] + this.Ee[q] * Math.min(1, this.Dg[q] * 6), H = h(p) * (1 - fx) * (1 - fz) + h(p + 1) * fx * (1 - fz) + h(p + N) * (1 - fx) * fz + h(p + N + 1) * fx * fz;
+      let y = Math.max(0, H); if (lump > 0 && y > 0.05) y += lump * (Math.sin(9.1 * x + 4.3 * z) + 0.8 * Math.sin(6.2 * z - 5.1 * x + 1.3)) * Math.min(1, y * 4);
+      pos.setY(v, y);
+    }
+    pos.needsUpdate = true; this.geo.computeVertexNormals(); this.dirty = false;
+  }
+}

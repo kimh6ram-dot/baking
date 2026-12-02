@@ -20,9 +20,9 @@ const measure = `(() => { const m = __game.world.dough.mesh, a = m.geometry.attr
     await p.evaluate(() => __game.stage.debugFill(__game.ctx, 'plain')); await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await p.waitForTimeout(600);
     await p.click('#btn-next'); await p.waitForTimeout(700);
     await p.waitForTimeout(500);
-    await p.evaluate(() => { const b = __game.state.dough.body; for (let r = 0; r < 4; r++) for (let x = -1.4; x <= 1.4; x += 0.3) for (let z = -1.9; z <= 1.9; z += 0.12) { b.rollAt(x, z, 1, 0, 0.12, {}); b.step(0.05); } __game.state.dough.rollCm = b.thicknessCm; });   // 밀대로 최대한 얇게 편 경우(최소 두께 검증)
+    await p.evaluate(() => { const f = __game.world.mixVisual.field; for (let r = 0; r < 4; r++) for (let x = -1.0; x <= 1.0; x += 0.3) for (let z = -1.3; z <= 1.3; z += 0.12) f.roll(x, z, 0.12); f.computeStats(__game.state.dough.params.color); __game.state.dough.rollCm = f.thicknessCm(); });   // 밀대로 최대한 얇게 편 경우(최소 두께 검증)
     await p.evaluate(() => { __game.state.dough.knead = 1; }); await p.click('#btn-next'); await p.waitForTimeout(900);          // 반죽(치대기) → 모양
-        const thick = await p.evaluate(() => __game.state.dough.body.thicknessCm); const pm = await p.evaluate(() => { const b = __game.state.dough.body; let m = 0, hs = []; for (let i = 0; i < b.topo.n; i++) if (b.topo.top[i]) m = Math.max(m, b.P[i * 3 + 1]); for (const x of [0, 0.5, 1, 1.4]) hs.push(+b.heightAt(x, 0).toFixed(2)); return { m: +m.toFixed(2), hs, s: +b.sCur.toFixed(2) }; }); console.log('  모양 직전 두께', thick.toFixed(2), 'cm', JSON.stringify(pm));
+    console.log('  모양 직전 두께', (await p.evaluate(() => __game.world.mixVisual.field.thicknessCm())).toFixed(2), 'cm');
     if (sh === 'free') {
       await p.click('[data-shape="free"]'); await p.waitForTimeout(400);
       await p.evaluate(() => { const g = __game, poly = Array.from({ length: 80 }, (_, i) => { const t = i / 80 * Math.PI * 2, r = 0.78 * (1 + 0.22 * Math.sin(3 * t + 0.4) + 0.12 * Math.cos(5 * t)); return [Math.cos(t) * r * 1.15, Math.sin(t) * r * 0.85]; }); g.stage.cut(g.ctx, poly, 'free'); });

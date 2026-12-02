@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { BOARD_TOP } from '../render/world.js';
 import { SHAPE_LIST, SHAPE_OUTLINES, outlinePath } from '../dough/shapes.js';
 import { fitViewFor } from './decorate.js';
+import { commitDoughBody } from '../sim/toBody.js';
 import { buildCutout, resample, smoothPoly, selfIntersects, polyArea, polyCentroid } from '../dough/cutout.js';
 
 const MIN_AREA = 0.35;          // 이보다 작으면 "너무 작음"
@@ -52,7 +53,9 @@ export const shapeStage = {
   resetFields: ctx => { const d = ctx.state.dough; if (d.body) d.body.restore('shape', d); d.shape = 'none'; d.shapeOutline = null; ctx.world.path.clear(); ctx.world.cutterFx.clear(); st.pending = false; },
 
   enter(ctx) {
-    const d = ctx.state.dough; ctx.engine.setView({ look: [0, 0.1, 0.2], pitch: 62, fitW: Math.max(3.8, fitViewFor(d.body, 1.0)) });
+    const d = ctx.state.dough;
+    if (!d.body) { const fld = ctx.world.mixVisual.field; d.fieldAtShape = fld.snapshot(); commitDoughBody(fld, d); }          // 플레이어가 만든(비대칭일 수 있는) 반죽 그대로 3D 반죽으로 확정
+    ctx.engine.setView({ look: [0, 0.1, 0.2], pitch: 62, fitW: Math.max(3.8, fitViewFor(d.body, 1.0)) });
     if (ctx.forward || !d.body.snaps.shape) d.body.snapshot('shape', d);     // 앞으로 진입할 때만 '원본 반죽' 스냅샷을 갱신 (되돌아온 경우 기존 스냅샷 유지)
     const cut = d.shape && d.shape !== 'none';
     Object.assign(st, { pending: false, free: d.shape === 'free', drawing: false, raw: [], applied: cut });

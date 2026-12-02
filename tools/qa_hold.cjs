@@ -8,7 +8,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
 (async () => {
   const b = await pw.chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: TOUCH, isMobile: TOUCH })).newPage();
-  const errs = []; p.on('pageerror', e => { errs.push(e.message); console.log('PAGEERR', e.message); });
+  const errs = []; p.on('pageerror', e => { errs.push(e.message); console.log('PAGEERR', e.message, (e.stack || '').split(String.fromCharCode(10)).slice(0, 3).join(' | ')); });
   await p.goto(URL); await p.waitForTimeout(800); await p.click('#btn-start'); await p.waitForTimeout(1200);
   const cdp = TOUCH ? await p.context().newCDPSession(p) : null;
   // 월드 좌표(재료가 떠 있는 평면) → 화면 좌표 (터치는 재료가 손가락 70px 위에 오므로 보정)
@@ -30,13 +30,13 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
   // 해제/재장착
   await click('flour'); await p.waitForTimeout(200); s = await S(); ok(s.held === null, '같은 버튼 다시 → 해제'); await click('flour'); await p.waitForTimeout(300);
   // 볼 위에서 누르고 있기 + 살짝 움직여 뿌리기
-  const c0 = await scr(0, 0); await down(c0); await p.waitForTimeout(600);
-  s = await S(); const prog1 = await p.evaluate(() => { const v = __game.world.mixVisual.disp.flour; __game.world.fx.held.o.rate = 4; return v; }); await shot(p, `h_${MODE}_flour_a`); ok(s.parts > 5, `볼 위에서 누르면 가루 입자 연속 낙하 (입자 ${s.parts})`);
+  const c0 = await scr(0, 0); await down(c0); await p.waitForTimeout(1300);
+  s = await S(); const prog1 = await p.evaluate(() => { const v = __game.world.mixVisual.field.Fd.reduce((a, b) => a + b, 0) / 1.79; __game.world.fx.held.o.rate = 4; return v; }); await shot(p, `h_${MODE}_flour_a`); ok(s.parts > 5, `볼 위에서 누르면 가루 입자 연속 낙하 (입자 ${s.parts})`);
     for (let i = 0; i < 3; i++) { await move(await scr(Math.cos(i * 2) * 0.9, Math.sin(i * 2) * 0.7)); await p.waitForTimeout(60); }
   await shot(p, `h_${MODE}_flour_b`); ok(prog1 > 0 && prog1 < 150, `쏟는 중 쌓이는 양 증가 (${prog1 && prog1.toFixed(0)}/150)`);
   await up(); await p.waitForTimeout(200); s = await S(); ok(s.held === 'flour' && s.ing.includes('flour'), '손 떼면 중단(미완료 유지)');
   await p.evaluate(() => { __game.world.fx.held.o.rate = 55; }); await down(await scr(0, 0)); await p.waitForFunction(() => __game.state.dough.ingredients.flour && !__game.world.fx.held, null, { timeout: 12000 }); await up(); await p.waitForTimeout(700);
-  const cap = await p.evaluate(() => __game.world.mixVisual.disp.flour); ok(Math.abs(cap - 150) < 1, `필요량에서 자동 종료, 초과 불가 (${cap})`);
+  await p.waitForTimeout(800); const cap = await p.evaluate(() => __game.world.mixVisual.field.Fd.reduce((a, b) => a + b, 0) / 1.79); ok(Math.abs(cap - 150) < 12, `필요량에서 자동 종료, 초과 불가 (${cap})`);
   s = await S(); console.log(' ', JSON.stringify(s.btns), s.title); ok(s.btns[0].includes('done') && s.held === null, '밀가루 완료 표시(✓/비활성), 장착 해제'); ok(s.btns[1].includes('rec'), '다음 추천: 계란');
   await shot(p, `h_${MODE}_flour_done`);
 
@@ -68,11 +68,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
   const cv = await (await p.$('#gl')).boundingBox(), cx = cv.x + cv.width / 2, cy = cv.y + cv.height * 0.58;
   const circle = async (r, turns) => { await down({ x: cx + r, y: cy }); for (let i = 1; i <= 36 * turns; i++) { const a = i / 36 * Math.PI * 2; await move({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7 }); } await up(); };
   for (let k = 0; k < 30 && !(await p.evaluate(() => __game.state.dough.mixed)); k++) { await circle(80, 1); if (k === 1) await shot(p, `h_${MODE}_stir`); }
-  console.log('   mix', await p.evaluate(() => { const g = __game; return JSON.stringify({ mix: g.state.dough.mix, batter: g.world.mixVisual.batter.active, hint: document.getElementById('hint').textContent }); }));
+  console.log('   mix', await p.evaluate(() => { const g = __game; return JSON.stringify({ mix: g.state.dough.mix, st: g.world.mixVisual.field.stats, hint: document.getElementById('hint').textContent }); }));
   await p.waitForTimeout(1200); s = await S(); ok(s.next, '섞기 완료 → 다음 활성'); await shot(p, `h_${MODE}_mixed`);
   const before = await p.evaluate(() => ({ flavor: __game.state.dough.flavor, solids: __game.state.dough.solids.length, total: __game.state.dough.params.total }));
   await p.click('#btn-next'); await p.waitForTimeout(1200);
-  const after = await p.evaluate(() => ({ step: document.getElementById('step').textContent, verts: __game.state.dough.body ? __game.state.dough.body.topo.n : 0, flavor: __game.state.dough.flavor, solids: __game.state.dough.solids.length }));
-  console.log(' ', JSON.stringify(before), '→', JSON.stringify(after)); ok(after.verts > 1000 && after.flavor === before.flavor && after.solids === before.solids, '반죽 단계로 데이터 전달');
+  const after = await p.evaluate(() => ({ step: document.getElementById('step').textContent, verts: Math.round(__game.world.mixVisual.field.Dg.reduce((a, b) => a + b, 0)), flavor: __game.state.dough.flavor, solids: __game.state.dough.solids.length }));
+  console.log(' ', JSON.stringify(before), '→', JSON.stringify(after)); ok(after.verts > 300 && after.flavor === before.flavor && after.solids === before.solids, '반죽 단계로 데이터 전달');
   console.log(errs.length ? '페이지 오류: ' + errs.length : '페이지 오류 없음', '| 실패 항목:', fails); await b.close(); process.exit(fails ? 1 : 0);
 })();

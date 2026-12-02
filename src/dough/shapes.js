@@ -26,7 +26,7 @@ function sdPoly(x, y, p) {
 const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 
 // 마칭 스퀘어: f(x,y)<0 인 영역의 가장 긴 외곽 루프를 점 배열로 반환
-function contour(f, lo = -1.8, hi = 1.8, N = 180) {
+export function contour(f, lo = -1.8, hi = 1.8, N = 180) {
   const step = (hi - lo) / N, W = N + 1, V = new Float32Array(W * W);
   for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) V[j * W + i] = f(lo + i * step, lo + j * step);
   const pts = new Map(), adj = new Map();

@@ -77,7 +77,8 @@ export class World {
     m.rotation.x = -Math.PI / 2; m.renderOrder = 1; m.visible = false; scene.add(m); return m;
   }
   updateContactShadow(d) {
-    const b = d.body, c = this.contact; if (!b || this.mixMode) { c.visible = false; return; }
+    const b = d.body, c = this.contact; if (!b && !this.mixMode && this.mixVisual.field.stats.area > 0.2) { const q = this.mixVisual.field.bnd; c.visible = true; c.position.set((q.x0 + q.x1) / 2, BOARD_TOP + 0.004, (q.z0 + q.z1) / 2); c.scale.set((q.x1 - q.x0) * 1.22 + 0.3, (q.z1 - q.z0) * 1.22 + 0.3, 1); return; }       // 반죽하기: 높이장 범위 기준
+    if (!b || this.mixMode) { c.visible = false; return; }
     const P = b.P, top = b.topo.top; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let i = 0, n = b.topo.n; i < n; i++) if (top[i]) { const x = P[i * 3], z = P[i * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
     const ty = this.tray.visible ? BOARD_TOP + 0.1 : BOARD_TOP;
@@ -132,7 +133,7 @@ export class World {
     g.visible = false; g.position.y = BOWL_FLOOR + 0.1; this.introGroup = g; this.engine.scene.add(g);
   }
   setLayout({ bowl, mix, tray, paper, intro }) { if (this.introGroup) this.introGroup.visible = !!intro;
-    const bm = mix ? this.boardWood : this.boardMap; if (this.board.material.map !== bm) { this.board.material.map = bm; this.board.material.needsUpdate = true; } this.bowlOn = bowl; this.mixMode = mix; if (this.props) this.props.visible = !paper;     // 완성 화면에서는 배경 소품 숨김(빵에 집중)
+    const bm = mix ? this.boardWood : this.boardMap; if (this.board.material.map !== bm) { this.board.material.map = bm; this.board.material.needsUpdate = true; } this.bowlOn = bowl; this.mixMode = mix; this.mixVisual.field.mode = mix ? 'bowl' : 'board'; if (this.props) this.props.visible = !paper;     // 완성 화면에서는 배경 소품 숨김(빵에 집중)
      this.tray.visible = !!tray; this.board.visible = !tray; this.paper.visible = !!paper && !tray; }
   setOven(on) { this.ovenOn = on; }
   update(dt, time, d) {
@@ -142,7 +143,7 @@ export class World {
     this.doughY += (ty - this.doughY) * k; this.dough.group.position.y = this.doughY;
     this.dough.swirl = this.mixVisual.swirl; this.fx.update(dt);
     this.dough.update(d, dt, time); this.decor.sync(d.decor); this.decor.update(dt); this.path.update(dt); this.cutterFx.update(dt, BOARD_TOP); this.updateContactShadow(d);
-    this.mixVisual.group.visible = this.mixMode; const dm = this.dough.computeDims(d, 0); this.mixVisual.update(d, dt, time, { R: dm.R * 0.85, H: dm.H * 0.5 }); this.mixVisual.melt(d, this.dough.solidMeshes, dt);
+    this.mixVisual.group.position.y = this.doughY; this.mixVisual.group.visible = !d.body; this.mixVisual.update(d, dt, time);     // 재료/반죽 높이장은 보울(믹싱)·도마(반죽하기) 위에서 같은 데이터를 그린다
     // 믹싱 중엔 도마를 크게: 투명한 볼 너머로 도마의 뒤쪽 모서리(수평선)가 비치지 않게
     const bx = this.mixMode ? 3.2 : 1, bz = this.mixMode ? 3.5 : 1; this.board.scale.x += (bx - this.board.scale.x) * k; this.board.scale.z += (bz - this.board.scale.z) * k;
     if (this.spatula.visible) { const s = this.spatula, k2 = 1 - Math.exp(-10 * dt); s.rotation.x += (this.leanT.x - s.rotation.x) * k2; s.rotation.z += (this.leanT.y - s.rotation.z) * k2; }

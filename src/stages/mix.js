@@ -5,7 +5,9 @@
 //   재료 양은 자동(계량 UI 없음). 설탕·이스트는 밀가루와 함께 내부 처리. 섞기가 시작되면(진행도 > 2%) 맛은 바꿀 수 없다.
 import { FLAVORS, setFlavor, setRecipe, addIngredient, recalc } from '../state/dough.js';
 import { BY_ID } from '../data/ingredients.js';
+import * as THREE from 'three';
 import { BOWL_FLOOR, BOWL_INNER_R } from '../render/world.js';
+import { KMASS } from '../sim/matfield.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NEED = 15;           // 섞임 100%에 필요한 (가중) 이동 거리 — 원을 그리며 5~8초 저으면 완성
@@ -31,11 +33,7 @@ const recommended = d => ORDER.find(k => !isDone(d, k)) || null;
 function computePhase(d) { if (recommended(d)) return 'ing'; return d.flavorChosen ? 'mix' : 'flavor'; }
 function clampBowl(p) { const r = Math.hypot(p.x, p.z); if (r > BOWL_INNER_R) { p.x *= BOWL_INNER_R / r; p.z *= BOWL_INNER_R / r; } return p; }
 // 주걱 끝이 닿는 재료 표면 높이 (가루 더미 / 섞인 반죽)
-function surfaceH(ctx, x, z) {
-  const mv = ctx.world.mixVisual, dm = ctx.world.dough; let h = Math.max(mv.pileHeightAt(x, z), mv.puddleHeightAt(x, z));
-  if (dm.mesh.visible) { const { R, H } = dm.dims, r = Math.hypot(x, z) / Math.max(R, 0.1); if (r < 1) h = Math.max(h, H * Math.sqrt(1 - r * r)); }
-  return h;
-}
+function surfaceH(ctx, x, z) { return ctx.world.mixVisual.pileHeightAt(x, z); }      // 위치 기반 재료 높이장의 표면
 const tipY = (ctx, x, z) => BOWL_FLOOR + Math.max(0.05, surfaceH(ctx, x, z) - 0.06);     // 끝이 재료 표면에 닿아 살짝 잠김(공중에 뜨지 않음)
 // 포인터 → 재료가 떠 있는 높이 평면 위의 월드 좌표 (터치는 손가락 위쪽)
 function heldPoint(ctx, e) {
@@ -100,18 +98,17 @@ export const mixStage = {
     } else if (kind === 'egg') {
       fx.equip('egg', {
         onUse: from => {
-          addIngredient(d, 'egg'); const [x, z] = mv.slot(d.ingredients.egg.order, 1);
+          addIngredient(d, 'egg'); const [x, z] = mv.field.clampPos(from.x, from.z);                // 실제로 놓은 위치에 떨어진다
           mx.held = null; mx.busy = true; mx.panelKey = '';
-          fx.play('egg', { x, z, from }, () => { mx.busy = false; mx.panelKey = ''; });
+          fx.play('egg', { x: x - 0.1, z: z - 0.15, from }, () => { mx.busy = false; mx.panelKey = ''; });
         },
       });
     } else if (kind === 'butter') {
-      const order = Object.keys(d.ingredients).filter(k => !BY_ID[k].hidden).length;            // 추가될 슬롯 순서
       fx.equip('butter', {
-        yaw: Math.random() * 6.28, slot: () => mv.slot(order, 1),
+        yaw: Math.random() * 6.28,
         onLand: (x, z) => {
           addIngredient(d, 'butter'); const sd = d.solids[d.solids.length - 1];
-          sd.scatter = [x, z]; sd.rot = [0, Math.random() * 6.28, 0]; sd.born = performance.now() / 1000 - 5;       // 이미 떨어진 상태로 쌓인 재료 위에 안착
+          sd.scatter = [x, z]; sd.rot = [0, Math.random() * 6.28, 0]; sd.born = performance.now() / 1000 - 5; mv.field.addButter(x, z, sd);       // 떨어진 그 자리에 놓이고, 이후 주걱에 밀리며 녹는다
           mx.busy = false; mx.panelKey = '';
         },
       });
@@ -125,18 +122,20 @@ export const mixStage = {
     if (mx.busy || d.mix > LOCK_MIX || !['flavor', 'mix'].includes(mx.phase)) return;
     if (d.flavorChosen && id === d.flavor) return;
     mx.busy = true; mx.panelKey = '';
-    const prevMix = d.mix; setFlavor(d, id); d.mix = prevMix; d.flavorChosen = true;                  // 기존 재료는 그대로 (초기화 없음)
+    const prevMix = d.mix, fld = ctx.world.mixVisual.field; fld.removeFlavor();                         // 이전 맛 분말(색 농도+가루)을 제거
+    setFlavor(d, id); d.mix = prevMix; d.flavorChosen = true;                  // 기존 재료는 그대로 (초기화 없음)
     const done = () => { mx.busy = false; mx.phase = 'mix'; mx.panelKey = ''; };
     const f = FLAVORS[id];
     if (!f.ing) { done(); return; }
-    const spec = BY_ID[f.ing], bag = POWDER_BAG[f.ing] || {};
+    const spec = BY_ID[f.ing], bag = POWDER_BAG[f.ing] || {}; { const c = new THREE.Color(spec.color).getRGB({}, THREE.SRGBColorSpace); fld.flavorColor = [c.r, c.g, c.b]; }
     fx.play('powder', { key: f.ing, color: spec.color, amount: f.taps * spec.unit, scale: 0.62, bag: { ...bag, label: '#FFFFFF' } }, done);
   },
   activateSpatula(ctx) { const w = ctx.world; w.spatula.visible = true; w.toolTarget.set(1.5, BOWL_FLOOR + 1.3, 0.6); w.spatula.position.copy(w.toolTarget); mx.spatulaOn = true; },
   // 테스트/되돌아오기용: 한 번에 자동 투입
   debugFill(ctx, flavor = 'plain') {
     const d = ctx.state.dough; setRecipe(d, flavor); const mv = ctx.world.mixVisual;
-    const sd = d.solids.find(s => s.type === 'butter'); if (sd) { const [x, z] = mv.slot(d.ingredients.butter.order, 1); sd.scatter = [x, z]; sd.rot = [0, 1, 0]; }
+    mv.field.seedDemo(); const f0 = FLAVORS[flavor]; if (f0 && f0.ing) { const c = new THREE.Color(BY_ID[f0.ing].color).getRGB({}, THREE.SRGBColorSpace); mv.field.flavorColor = [c.r, c.g, c.b]; mv.field.addFlour(0.1, -0.1, 24, true); }
+    const sd = d.solids.find(s => s.type === 'butter'); if (sd) { sd.scatter = [0.45, -0.3]; sd.rot = [0, 1, 0]; sd.born = performance.now() / 1000 - 5; mv.field.addButter(0.45, -0.3, sd); }
     ctx.world.fx.cancelAll(); mx.held = null; mx.prog = {}; mx.phase = 'mix'; mx.busy = false; mx.panelKey = ''; this.activateSpatula(ctx);
   },
 
@@ -174,6 +173,7 @@ export const mixStage = {
     this.rebuildPanel(ctx);
     if (mx.phase === 'mix' && !mx.spatulaOn) this.activateSpatula(ctx);           // 재료를 모두 넣고 맛까지 정해야 주걱 활성화
     if (mx.phase !== 'mix' && ctx.world.spatula.visible) { ctx.world.spatula.visible = false; mx.spatulaOn = false; }
+    { const f = ctx.world.mixVisual.field; if (f.stirred && !d.mixed) { d.mix = Math.max(d.mix, 0.03, f.stats.mix); if (d.mix >= 0.995) { d.mix = 1; d.mixed = true; ctx.ui.toast('반죽 완성!'); } } }       // 섞임 정도 = 실제 재료 혼합 상태(젖은 반죽 비율·색 균질도)
     if (mx.phase === 'mix' && !mx.drag) { const t = ctx.engine.time; ctx.world.toolTarget.set(1.5 + Math.sin(t * 1.5) * 0.05, BOWL_FLOOR + 1.3, 0.6); }   // 대기 중 주걱은 볼 가장자리에서 살짝 흔들림
   },
 
@@ -205,24 +205,10 @@ export const mixStage = {
       const lean = Math.min(0.38, dist * 7); w.leanT.set(-lean * dz / dist, lean * dx / dist);     // 이동 방향 반대로 손잡이가 처진다
       const d = ctx.state.dough; dr.prev = p;
       if (d.params.total === 0) return;
-      const mvv = w.mixVisual, touching = inBowl && (mvv.contactAt(p.x, p.z) || mvv.contactAt(prev.x, prev.z) || (w.dough.mesh.visible && Math.hypot(p.x, p.z) < w.dough.dims.R * 1.1));     // 재료에 실제로 닿은 이동만 인정(볼 밖/빈 바닥은 무효)
+      const mvv = w.mixVisual, f = mvv.field, touching = inBowl && (mvv.contactAt(p.x, p.z) || mvv.contactAt(prev.x, prev.z));     // 재료에 실제로 닿은 이동만 인정(공중·볼 밖·빈 바닥은 무효)
       if (!touching) return;
-      if (!mvv.batter.active && d.mix < 0.72) mvv.ensureBatter(d, [0.9, 0.85, 0.7]);
-      mvv.batter.stir(p.x, p.z, dx, dz);
-      const step = Math.min(dist, MAX_STEP), r = Math.hypot(prev.x, prev.z);
-      // 회전 성분: 중심 기준 각도 변화 (부호 = 시계/반시계)
-      const dth = Math.atan2(prev.x * p.z - prev.z * p.x, prev.x * p.x + prev.z * p.z);
-      const arc = r > 0.2 ? Math.min(Math.abs(dth) * Math.min(r, 1.4), MAX_STEP) : 0;
-      // 같은 방향으로 계속 도는 정도 (왔다갔다 문지르기보다 원을 그릴 때 더 크게 인정)
-      mx.dirMemory = mx.dirMemory * 0.9 + Math.sign(dth) * 0.1;
-      const coherence = 0.55 + 0.45 * Math.min(1, Math.abs(mx.dirMemory) * 2);
-      const gain = Math.min((arc + 0.2 * step) * coherence, MAX_RATE * dtE);
-      const need = NEED * (1 + 0.5 * d.params.firmness) * (1 + d.params.total / 900) * (1.15 - 0.3 * d.params.softness);
-      d.mix = Math.min(1, d.mix + gain / need);
-      if (d.mix > 0.985) d.mix = 1;
-      const mv = w.mixVisual; mv.swirl += dth * 1.4; mv.swirlVel = clamp(mv.swirlVel * 0.7 + dth * 1.4 * 50 * 0.3, -9, 9);   // 빨리 저을수록 재료가 더 빨리 돈다
-      w.dough.group.rotation.y += dth * 0.5;
-      if (!d.mixed && d.mix >= 1) { d.mixed = true; ctx.ui.toast('반죽 완성!'); }
+      f.push(p.x, p.z, dx, dz, { R: 0.45, gain: 0.55 });                                      // 접촉한 재료만 이동 방향으로 밀린다(보존 이송)
+      if (!d.mixed) d.mix = Math.max(d.mix, 0.03);
     },
     up(ctx, e) {
       const dr = mx.drag; mx.drag = null; ctx.world.leanT.set(0, 0);

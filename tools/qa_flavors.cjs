@@ -11,7 +11,7 @@ const shot = (p, n) => p.screenshot({ path: path.join(ROOT, 'screenshot', n + '.
     await p.goto(URL); await p.waitForTimeout(800); await p.click('#btn-start'); await p.waitForTimeout(500);
     await p.evaluate(fl => __game.stage.debugFill(__game.ctx, fl), f); await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await p.waitForTimeout(600);
     await p.click('#btn-next'); await p.waitForTimeout(700);
-    await p.waitForTimeout(400); await p.evaluate(() => { const b = __game.state.dough.body; for (let r = 0; r < 4; r++) for (let x = -1.4; x <= 1.4; x += 0.3) for (let z = -1.9; z <= 1.9; z += 0.12) { b.rollAt(x, z, 1, 0, 0.12, {}); b.step(0.05); } __game.state.dough.knead = 1; });
+    await p.waitForTimeout(400); await p.evaluate(() => { const f = __game.world.mixVisual.field; for (let r = 0; r < 4; r++) for (let x = -1.0; x <= 1.0; x += 0.3) for (let z = -1.3; z <= 1.3; z += 0.12) f.roll(x, z, 0.12); f.computeStats(__game.state.dough.params.color); __game.state.dough.rollCm = f.thicknessCm(); __game.state.dough.knead = 1; });
     await p.click('#btn-next'); await p.waitForTimeout(900); await p.click('[data-shape="round"]'); await p.waitForTimeout(1200);
     const cv = await (await p.$('#gl')).boundingBox(); await p.mouse.click(cv.x + cv.width / 2, cv.y + cv.height / 2); await p.waitForTimeout(3200);
     await p.click('#btn-next'); await p.waitForTimeout(300);

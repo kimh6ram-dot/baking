@@ -126,22 +126,22 @@ export function buildCutout(poly, sampleY, opts = {}) {
   for (let attempt = 0; attempt < (opts.forceFallback ? 0 : 6); attempt++) {
     const hh = baseH * (1 + 0.14 * attempt), B = resample(poly, hh), res = triangulate(B, hh, attempt, poly);
     if (!res) continue;
-    const out = assemble(res, B, sampleY);
+    const out = assemble(res, B, sampleY, opts);
     if (isWatertight(out.topo.index)) return { ...out, attempts: attempt + 1, fallback: false };
   }
   // 최후 수단 1: earcut + 세분화
-  const B = resample(poly, baseH * 1.6), fb = assemble(fallback(B), B, sampleY);
+  const B = resample(poly, baseH * 1.6), fb = assemble(fallback(B), B, sampleY, opts);
   if (isWatertight(fb.topo.index)) return { ...fb, attempts: 6, fallback: 'earcut' };
   // 최후 수단 2: 같은 넓이의 원 (항상 성공) — 어떤 외곽선이 들어와도 이후 단계가 깨지지 않도록
   const [cx, cz] = polyCentroid(poly), r = Math.sqrt(area / Math.PI), circ = Array.from({ length: 64 }, (_, i) => [cx + Math.cos(i / 64 * 6.2832) * r, cz + Math.sin(i / 64 * 6.2832) * r]);
   for (let attempt = 0; attempt < 6; attempt++) {
     const hh = baseH * (1 + 0.1 * attempt), Bc = resample(circ, hh), res = triangulate(Bc, hh, attempt, circ);
-    if (res) { const out = assemble(res, Bc, sampleY); if (isWatertight(out.topo.index)) return { ...out, attempts: 12, fallback: 'circle' }; }
+    if (res) { const out = assemble(res, Bc, sampleY, opts); if (isWatertight(out.topo.index)) return { ...out, attempts: 12, fallback: 'circle' }; }
   }
   throw new Error('cutout failed');
 }
 
-function assemble(res, B, sampleY) {
+function assemble(res, B, sampleY, opts = {}) {
   const { pts, tris } = res, nb = res.nb ?? B.length, m = pts.length, n = 2 * m;   // 윗면 m + 바닥 m (외곽 정점도 분리)
 
   // 높이: 기존 표면 × 둥근 베벨 (가장자리 0 → 안쪽으로 1/4 타원)
@@ -150,9 +150,10 @@ function assemble(res, B, sampleY) {
   const Dp = Math.min(Din, 0.55);                                   // 돔이 완성되는 외곽선 거리: 너무 큰 모양에서도 윗면이 지나치게 뾰족/평평하지 않게
   for (let i = 0; i < m; i++) {
     const x = pts[i][0], z = pts[i][1];
-    let y0 = sampleY(x, z); if (y0 < 0.24) y0 = 0.24;                // 최소 두께 보장 (납작한 쿠키 방지)
+    let y0 = sampleY(x, z); if (y0 < (opts.plateau ? 0.08 : 0.24)) y0 = opts.plateau ? 0.08 : 0.24;                // 최소 두께 보장 (납작한 쿠키 방지)
     let y = 0;
-    if (i >= nb) { const t = clamp(dd[i] / Dp); y = (y0 * 1.15 + 0.04) * Math.pow(Math.sqrt(1 - (1 - t) * (1 - t)), 0.9); }   // 외곽 0 → 안쪽으로 둥글게 솟는 곡면(날카로운 꺾임 없음)
+    if (i >= nb && opts.plateau) { const bw = clamp(0.8 * y0, 0.08, 0.22), t = clamp(dd[i] / bw); y = y0 * Math.sqrt(1 - (1 - t) * (1 - t)); }       // 플레이어가 만든 반죽: 높이장의 두께를 그대로, 가장자리만 둥글게
+    else if (i >= nb) { const t = clamp(dd[i] / Dp); y = (y0 * 1.15 + 0.04) * Math.pow(Math.sqrt(1 - (1 - t) * (1 - t)), 0.9); }   // 외곽 0 → 안쪽으로 둥글게 솟는 곡면(날카로운 꺾임 없음)
     P[i * 3] = x; P[i * 3 + 1] = y; P[i * 3 + 2] = z;
   }
   for (let i = 0; i < m; i++) { const j = m + i; P[j * 3] = pts[i][0]; P[j * 3 + 1] = 0; P[j * 3 + 2] = pts[i][1]; }

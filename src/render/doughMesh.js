@@ -59,8 +59,15 @@ const PLAIN_BASE = [0.93, 0.86, 0.66];
 const FLAVOR_TONE = { plain: 0, choco: 0.85, matcha: 0.75, berry: 0.7 };
 const PAL = [[0, '#F9E6B1'], [0.22, '#F5D58D'], [0.42, '#F1AF50'], [0.66, '#E58C2C'], [1, '#BC5C16']].map(([t, h]) => [t, new THREE.Color(h)]);
 const _pc = [0, 0, 0];
-function palette(v, out) {
-  let i = 0; while (i < PAL.length - 2 && v > PAL[i + 1][0]) i++; const [t0, c0] = PAL[i], [t1, c1] = PAL[i + 1], t = clamp((v - t0) / (t1 - t0)), s = t * t * (3 - 2 * t);
+// side(측면) / mid(중간) / top(윗면) — 렌더링 결과를 보고 조정한 값. 플레인은 기존 5단 팔레트를 그대로 쓴다.
+const FLAVOR_PAL = {
+  berry: { side: '#F7D0C2', mid: '#EBA09B', top: '#CE7670' },
+  matcha: { side: '#C4D9A2', mid: '#99B563', top: '#6F8B3C' },
+  choco: { side: '#946349', mid: '#65391F', top: '#3F2214' },
+};
+const PALS = { plain: PAL }; for (const [k, p] of Object.entries(FLAVOR_PAL)) { const s = new THREE.Color(p.side); PALS[k] = [[0, '#' + s.clone().lerp(new THREE.Color('#ffffff'), 0.18).getHexString()], [0.26, p.side], [0.58, p.mid], [1, p.top]].map(([t, h]) => [t, new THREE.Color(h)]); }
+function palette(v, out, flavor = 'plain') {
+  const PAL = PALS[flavor] || PALS.plain; let i = 0; while (i < PAL.length - 2 && v > PAL[i + 1][0]) i++; const [t0, c0] = PAL[i], [t1, c1] = PAL[i + 1], t = clamp((v - t0) / (t1 - t0)), s = t * t * (3 - 2 * t);
   out[0] = c0.r + (c1.r - c0.r) * s; out[1] = c0.g + (c1.g - c0.g) * s; out[2] = c0.b + (c1.b - c0.b) * s;
 }
 
@@ -158,13 +165,7 @@ export class DoughMesh {
       this.mesh.visible = true;
       this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
       if (d.bake > 0.001) { const nrm = this.geo.attributes.normal; this.relax(nrm.array, 3, 1, 0.55); nrm.needsUpdate = true; }      // 구워진 빵: 법선도 부드럽게(옆면 줄무늬 제거)
-    } else {
-      this.mixedT = d.mixed ? this.mixedT + dt : 0; this.bounce = d.mixed ? Math.exp(-4.5 * this.mixedT) * Math.cos(15 * this.mixedT) : 0;
-      const appear = ss(0.72, 1, d.mix);                     // 0.72 까지는 재료 필드(batter.js)가 보이고, 그 모양 그대로 반죽 메시가 이어받아 뭉쳐진다
-      this.mesh.visible = d.mix >= 0.72 && p.volume > 0;
-      this.paramFill(this.arr, d, time, appear, 1 - ss(0.2, 1, d.mix));
-      this.geo.attributes.position.needsUpdate = true; this.geo.computeVertexNormals(); this.geo.computeBoundingSphere();
-    }
+    } else { this.mesh.visible = false; this.syncSolids(d); return; }       // 반죽(body) 이전에는 MatField(재료·반죽 높이장)가 그려진다. 중앙에 새 구체를 만들지 않는다.
     this.updateColors(d, body); this.uBake.value = d.bake || 0;
     { const bk = d.bake || 0, gl = ss(0.08, 0.55, bk) * (1 - 0.45 * ss(1.1, 1.6, bk)), m = this.mat;      // 구울수록 윗면 윤기↑ (너무 구우면 약해짐). 생반죽은 은은한 수분감만
       this.uFlat.value = ss(0.05, 0.4, bk); m.roughness = 0.8 - 0.52 * gl - 0.1 * (bk > 0 ? 0 : (d.knead || 0)); m.clearcoat = 0.62 * gl; m.envMapIntensity = 0.12 + 0.95 * gl; m.specularIntensity = 0.5 + 0.4 * gl; }
@@ -185,9 +186,9 @@ export class DoughMesh {
     const s1 = ss(0.0, 0.62, b), s2 = ss(1.0, 1.5, b), tw = FLAVOR_TONE[d.flavor] ?? 0.6, c = _pc;
     for (let i = 0; i < n; i++) {
       const hy = A[i * 3 + 1] / yMax, ny = clamp(nrm.getY(i)), up = ny * ny * (3 - 2 * ny), v = top[i] ? clamp(0.06 + 0.94 * Math.pow(clamp((up - 0.2) / 0.8), 0.9) * (0.62 + 0.38 * hy)) : 0.04;     // 위를 향한 면=진한 갈색, 옆을 향한 면=밝은 빵색
-      palette(clamp(v * (0.65 + 0.5 * s1)), c);                              // 굽기가 진행될수록 팔레트 위쪽(진한 색)까지 도달
+      palette(clamp(v * (0.65 + 0.5 * s1)), c, d.flavor);                              // 굽기가 진행될수록 팔레트 위쪽(진한 색)까지 도달
       const a = ao(i);
-      for (let k = 0; k < 3; k++) { let q = c[k] * (1 + (tone[k] - 1) * tw); q = base[k] + (q - base[k]) * s1; q += ((base[k] * 0.12 + [0.04, 0.03, 0.025][k]) - q) * s2; col[i * 3 + k] = q * a; }
+      for (let k = 0; k < 3; k++) { let q = c[k]; q = base[k] + (q - base[k]) * s1; q += ((base[k] * 0.12 + [0.04, 0.03, 0.025][k]) - q) * s2; col[i * 3 + k] = q * a; }
     }
     this.relax(col, 3, 2, 0.6);                                          // 색 그라데이션을 이웃 정점과 섞어 줄무늬 없이 부드럽게
     this.geo.attributes.color.needsUpdate = true;
@@ -225,11 +226,11 @@ export class DoughMesh {
       mesh.userData.s = s; mesh.rotation.set(s.rot[0], s.rot[1], s.rot[2]); this.solidGroup.add(mesh); this.solidMeshes.push(mesh);
     }
     while (this.solidMeshes.length > d.solids.length) this.solidGroup.remove(this.solidMeshes.pop());
-    const now = performance.now() / 1000, e = ss(0.2, 0.72, d.mix), A = this.arr, { R, H } = this.dims;
+    const now = performance.now() / 1000, e = 0, A = this.arr, { R, H } = this.dims;
     for (let i = 0; i < d.solids.length; i++) {
       const s = d.solids[i], mesh = this.solidMeshes[i], spec = BY_ID[s.type].solid, sz = spec.size;
       let k = 1, ky = 1, kx = 1;
-      if (s.type === 'butter') { const m = ss(0.08, 0.45, d.mix); k = 1 - m * m; ky = 1 - m; kx = 1 + 0.4 * m; mesh.visible = !d.body && m < 0.98; }     // 섞이면서 납작하게 퍼지며 녹아 사라진다(0.45 이후 형상 없음). 데이터(d.ingredients.butter)는 그대로
+      if (s.type === 'butter') { const m = clamp(s.melt || 0); k = 1 - m * m; ky = 1 - m; kx = 1 + 0.4 * m; mesh.visible = !d.body && m < 0.98; }     // 녹은 정도(MatField 가 주걱 접촉으로 계산)에 따라 납작해지며 사라진다     // 섞이면서 납작하게 퍼지며 녹아 사라진다(0.45 이후 형상 없음). 데이터(d.ingredients.butter)는 그대로
       if (d.body && s.bind) {                                       // 변형된 표면을 따라 이동
         const b = s.bind, w = b.w, a = b.a * 3, bb = b.b * 3, c = b.c * 3;
         const x = w[0] * A[a] + w[1] * A[bb] + w[2] * A[c], y = w[0] * A[a + 1] + w[1] * A[bb + 1] + w[2] * A[c + 1], z = w[0] * A[a + 2] + w[1] * A[bb + 2] + w[2] * A[c + 2];
@@ -237,7 +238,7 @@ export class DoughMesh {
       } else {                                                      // 섞기 중: 볼 바닥 → 반죽 안으로 모임
         const age = now - s.born, drop = 3.2 * Math.pow(Math.max(0, 1 - age / 0.55), 2);
         const hx = s.home[0] * R, hy = s.home[1] * H, hz = s.home[2] * R;
-        const sa = (this.swirl || 0) * 0.8 * (1 - e), cs = Math.cos(sa), sn = Math.sin(sa), sx0 = s.scatter[0] * cs - s.scatter[1] * sn, sz0 = s.scatter[0] * sn + s.scatter[1] * cs, landY = Math.max(0.02, (this.pileFn ? this.pileFn(sx0, sz0) : 0)) + sz[1] * 0.5 * k;      // 쌓인 가루 표면 위에 안착 (공중에 뜨거나 관통하지 않음)
+        const sa = 0, cs = Math.cos(sa), sn = Math.sin(sa), sx0 = s.scatter[0] * cs - s.scatter[1] * sn, sz0 = s.scatter[0] * sn + s.scatter[1] * cs, landY = Math.max(0.02, (this.pileFn ? this.pileFn(sx0, sz0) : 0)) + sz[1] * 0.5 * k;      // 쌓인 가루 표면 위에 안착 (공중에 뜨거나 관통하지 않음)
         mesh.position.set(lerp(sx0, hx, e), lerp(landY, hy, e) + drop * (1 - e), lerp(sz0, hz, e));
       }
       mesh.scale.set(sz[0] * k * kx, Math.max(0.001, sz[1] * k * ky), sz[2] * k * kx);
