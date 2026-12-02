@@ -21,6 +21,7 @@ export function bindPointer(canvas, getHandlers) {
     if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size >= 2) { e.preventDefault(); const d = dist(); if (pinchD > 0) wrap('pinch', e, d / pinchD); pinchD = d; return; }
     if (e.pointerId === activeId) { e.preventDefault(); lastEvt = e; wrap('move', e); }
+    else if (activeId === null && e.pointerType === 'mouse') wrap('hover', e);        // 버튼을 누르지 않은 마우스 이동
   });
   const end = e => {
     pts.delete(e.pointerId); if (pts.size < 2) pinchD = 0;

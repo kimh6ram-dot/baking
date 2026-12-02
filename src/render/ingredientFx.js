@@ -62,25 +62,30 @@ function buildCarton() {
 }
 function eggHalf(flip) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam('#E9D6B8', { side: THREE.DoubleSide })); m.scale.set(0.27, flip * 0.36, 0.27); return m; }
 
+const PLANE_H = 2.6, OVER_R = 1.5, REST = { x: 1.3, z: 2.1 }, BUTTER = [0.34, 0.2, 0.26];
+function buildEggProp() { const g = new THREE.Group(); g.add(eggHalf(1), eggHalf(-1)); g.scale.setScalar(1.15); return g; }
+function buildButterProp() { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(...BUTTER), lam('#F7DC6F')); g.add(m); g.scale.setScalar(1); return g; }
+
 export class IngredientFx {
   constructor(world, floorY) {
     this.world = world; this.floor = floorY; this.group = new THREE.Group(); world.engine.scene.add(this.group);
-    this.anims = []; this.parts = new Particles(this.group);
+    this.anims = []; this.held = null; this.parts = new Particles(this.group);
   }
   get busy() { return this.anims.length > 0; }
   pile(x, z) { return this.floor + this.world.mixVisual.pileHeightAt(x, z); }     // 월드 y: 쌓인 재료 표면
   play(kind, opts, onDone) {
-    const a = ({ powder: this.powder, egg: this.egg, milk: this.milk })[kind].call(this, opts || {});
+    const a = ({ powder: this.powder, egg: this.egg })[kind].call(this, opts || {});
     a.onDone = onDone; a.t = 0; this.anims.push(a); return a;
   }
   // 진행 중인 연출을 즉시 마무리(임시 오브젝트 제거, 수동 표시값 해제)
-  cancelAll() { for (const a of this.anims) { a.finish && a.finish(); } this.anims.length = 0; this.parts.clear(); }
+  cancelAll() { this.unequip(); for (const a of this.anims) { a.finish && a.finish(); } this.anims.length = 0; this.parts.clear(); }
   update(dt) {
     const dtc = Math.min(dt, 0.05);
     for (let i = this.anims.length - 1; i >= 0; i--) {
       const a = this.anims[i]; a.t += dtc;
       if (a.update(a.t, dtc)) { a.finish && a.finish(); this.anims.splice(i, 1); if (a.onDone) a.onDone(); }
     }
+    this.updateHeld(dtc);
     this.parts.update(dtc, (x, z) => this.pile(x, z) + 0.01);
   }
   dispose(obj) { this.group.remove(obj); obj.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose && o.material.dispose(); } }); }
@@ -110,11 +115,11 @@ export class IngredientFx {
   }
 
   // ── 계란 ──
-  egg({ x = 0.5, z = 0 }) {
+  egg({ x = 0.5, z = 0, from = null }) {
     const f = this, mv = this.world.mixVisual, g = new THREE.Group(); this.group.add(g);
     const top = eggHalf(1), bot = eggHalf(-1); g.add(top, bot);
-    const start = new THREE.Vector3(3.2, this.floor + 3.1, 0.6), over = new THREE.Vector3(x + 0.1, this.floor + 2.35, z + 0.15);
-    const T1 = 0.5, T2 = 0.4, T3 = 0.32; let split = false, yolk = null, white = null, vy = 0, landed = false, spread = 0, landT = 0;
+    const start = from ? from.clone() : new THREE.Vector3(3.2, this.floor + 3.1, 0.6), over = new THREE.Vector3(x + 0.1, this.floor + 2.35, z + 0.15);
+    const T1 = from ? 0.3 : 0.5, T2 = 0.4, T3 = 0.32; let split = false, yolk = null, white = null, vy = 0, landed = false, spread = 0, landT = 0;
     const yolkMat = new THREE.MeshStandardMaterial({ color: '#F2A91A', roughness: 0.35 }), whiteMat = new THREE.MeshLambertMaterial({ color: '#F8F5EC', transparent: true, opacity: 0.62, depthWrite: false });
     g.position.copy(start); mv.eggPending = true;                      // 연출 중에는 볼의 계란 오브젝트를 만들지 않는다(떨어진 뒤 넘겨받음)
     return {
@@ -149,27 +154,68 @@ export class IngredientFx {
     };
   }
 
-  // ── 우유 ──
-  milk({ key = 'milk', amount = 50 }) {
-    const f = this, mv = this.world.mixVisual, c = buildCarton(); this.group.add(c);
-    const start = new THREE.Vector3(-3.6, this.floor + 3.3, 0.4), over = new THREE.Vector3(-1.05, this.floor + 3.0, 0.1), TH = -1.75;
-    const T1 = 0.45, T2 = 1.15, T3 = 0.4; let acc = 0; const rng = Math.random;
-    c.position.copy(start); mv.setManual(key, 0);
-    return {
-      update(t, dt) {
-        let tilt = 0, pour = 0;
-        if (t < T1) { const e = ease(t / T1); c.position.lerpVectors(start, over, e); tilt = TH * e; }
-        else if (t < T1 + T2) { c.position.copy(over); tilt = TH; pour = (t - T1) / T2; }
-        else { const e = ease(clamp((t - T1 - T2) / T3)); c.position.lerpVectors(over, start, e); tilt = TH * (1 - e); }
-        c.rotation.z = tilt;
-        if (pour > 0) {                                                  // 주둥이에서 아주 작은 방울을 촘촘히 → 이어진 곡선으로 흘러내림
-          acc += 170 * dt; c.updateMatrixWorld(true); const m = c.localToWorld(c.userData.mouth.clone());
-          while (acc >= 1) { acc -= 1; f.parts.spawn(m.x, m.y, m.z + (rng() - 0.5) * 0.05, 1.15 + rng() * 0.15, 0.0, (rng() - 0.5) * 0.08, 0.024 + rng() * 0.012, '#F9F9F5', 9.8, 3); }
-          mv.setManual(key, amount * ease(pour));
-        }
-        return t >= T1 + T2 + T3;
-      },
-      finish() { mv.setManual(key, amount); mv.releaseManual(key); f.dispose(c); },
-    };
+  // ───────── 직접 들고 조작하는 재료 ─────────
+  // 재료 버튼 = "장착". 장착한 재료는 포인터(마우스/손가락)를 따라다니고, 볼 위에서 누르면(가루·우유는 누르고 있는 동안) 투입된다.
+  get planeY() { return this.floor + PLANE_H; }
+  get heldKind() { return this.held ? this.held.kind : null; }
+  get heldOver() { const h = this.held; return !!h && h.aimed && Math.hypot(h.tgt.x, h.tgt.z) < OVER_R; }
+  // o: { key, amount, rate(양/초), pps(입자/초), color, size:[min,var], grav, ttl, progress, yaw, onStart, onProgress, onDone, onUse, onLand, slot }
+  equip(kind, o = {}) {
+    this.unequip();
+    const obj = kind === 'flour' ? buildBag({ body: '#D9C59B', stripe: '#B9573A' }) : kind === 'milk' ? buildCarton() : kind === 'egg' ? buildEggProp() : buildButterProp();
+    if (kind === 'butter') obj.rotation.y = o.yaw || 0;
+    const rest = new THREE.Vector3(REST.x, this.planeY, REST.z);
+    const h = this.held = { kind, o, obj, tgt: rest.clone(), pos: rest.clone(), aimed: false, pressed: false, tilt: 0, prog: o.progress || 0, acc: 0, speed: 0, TH: kind === 'flour' ? 1.9 : -1.75, started: false, time: 0, mouth: obj.userData.mouth ? obj.userData.mouth.clone() : null };
+    this.group.add(obj); this.placeHeld(h); return h;
+  }
+  unequip() { const h = this.held; if (!h) return; this.held = null; this.dispose(h.obj); }
+  aim(x, z) { const h = this.held; if (!h) return; h.tgt.x = clamp(x, -3.4, 3.4); h.tgt.z = clamp(z, -3.4, 3.4); h.aimed = true; }
+  press(on) { const h = this.held; if (h) h.pressed = !!on; }
+  placeHeld(h) {
+    const o = h.obj; o.rotation.z = h.tilt; o.position.set(h.pos.x, this.planeY + Math.sin(h.time * 3) * 0.02, h.pos.z); o.updateMatrixWorld(true);
+    if (h.mouth) { const m = o.localToWorld(h.mouth.clone()); o.position.x += h.pos.x - m.x; o.position.z += h.pos.z - m.z; o.updateMatrixWorld(true); }     // 쏟아지는 입구가 포인터 위치에 오도록
+  }
+  updateHeld(dt) {
+    const h = this.held; if (!h) return; h.time += dt;
+    const k = 1 - Math.exp(-16 * dt), dx = h.tgt.x - h.pos.x, dz = h.tgt.z - h.pos.z;
+    h.pos.x += dx * k; h.pos.z += dz * k; h.speed += (Math.hypot(dx, dz) * k / Math.max(dt, 1e-3) - h.speed) * (1 - Math.exp(-10 * dt));
+    const over = this.heldOver, pour = h.kind === 'flour' || h.kind === 'milk', o = h.o, mv = this.world.mixVisual;
+    const want = pour && h.pressed && over && h.prog < 1;
+    h.tilt += (h.TH * (want ? 1 : over && pour ? 0.1 : 0) - h.tilt) * (1 - Math.exp(-9 * dt));
+    this.placeHeld(h);
+    if (!pour) { h.obj.rotation.z = Math.sin(h.time * 5) * (over ? 0.06 : 0.02); return; }
+    if (want && Math.abs(h.tilt) > Math.abs(h.TH) * 0.72) {
+      if (!h.started) { h.started = true; o.onStart && o.onStart(); }
+      h.prog = Math.min(1, h.prog + dt * o.rate / o.amount);
+      mv.setManual(o.key, o.amount * h.prog);                                    // 쏟아진 만큼 볼에 쌓인다 (정해진 양 이상은 불가)
+      h.acc += o.pps * dt; const m = h.obj.localToWorld(h.mouth.clone()), spread = 0.05 + Math.min(0.4, h.speed * 0.09), rng = Math.random;
+      while (h.acc >= 1) {
+        h.acc -= 1; const px = m.x + (rng() - 0.5) * spread * 2, pz = m.z + (rng() - 0.5) * spread * 2;
+        h.kind === 'flour' ? this.parts.spawn(px, m.y, pz, -px * 0.7 + (rng() - 0.5) * (0.3 + spread * 3), -0.2, -pz * 0.7 + (rng() - 0.5) * (0.3 + spread * 3), o.size[0] + rng() * o.size[1], o.color, 9.8, 4)
+          : this.parts.spawn(px, m.y, pz, -px * 0.7 + (rng() - 0.5) * 0.1, 0, -pz * 0.7 + (rng() - 0.5) * 0.1, o.size[0] + rng() * o.size[1], o.color, 9.8, 3);
+      }
+      o.onProgress && o.onProgress(h.prog);
+      if (h.prog >= 1) { mv.setManual(o.key, o.amount); mv.releaseManual(o.key); this.leave(h); o.onDone && o.onDone(); }
+    }
+  }
+  // 정해진 양을 다 넣으면 소품이 올라가며 사라진다
+  leave(h) {
+    this.held = null; const obj = h.obj, from = obj.position.clone(), f = this;
+    this.anims.push({ t: 0, update(t) { const e = ease(clamp(t / 0.5)); obj.position.set(from.x + 1.6 * e, from.y + 1.2 * e, from.z); obj.rotation.z = h.tilt * (1 - e); obj.scale.setScalar(Math.max(0.001, 1 - e)); return t >= 0.5; }, finish() { f.dispose(obj); } });
+  }
+  // 계란/버터: 볼 위에서 눌렀을 때 호출. 볼 밖이면 false (아무 일도 일어나지 않는다)
+  useHeld() {
+    const h = this.held; if (!h || (h.kind !== 'egg' && h.kind !== 'butter') || !this.heldOver) return false;
+    const o = h.o, from = h.obj.position.clone(); this.unequip();
+    if (h.kind === 'egg') { o.onUse && o.onUse(from); return true; }
+    const obj = buildButterProp(); obj.rotation.y = o.yaw || 0; obj.position.copy(from); this.group.add(obj);       // 버터: 슬롯 위치로 모이며 떨어져 쌓인 재료 위에 안착
+    const [sx, sz] = o.slot(), half = BUTTER[1] * 0.5; let vy = 0, f = this;
+    this.anims.push({ t: 0, update(t, dt) {
+      vy -= 11 * dt; obj.position.y += vy * dt; const q = 1 - Math.exp(-9 * dt); obj.position.x += (sx - obj.position.x) * q; obj.position.z += (sz - obj.position.z) * q;
+      const ly = f.pile(sx, sz) + half + 0.02;
+      if (obj.position.y <= ly) { o.onLand && o.onLand(sx, sz); return true; }
+      return t > 3;
+    }, finish() { f.dispose(obj); } });
+    return true;
   }
 }

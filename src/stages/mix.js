@@ -1,7 +1,8 @@
-// 1단계: 재료 넣기 → 맛 선택 → 섞기 (모두 1/5 단계 안에서 진행)
-//   빈 볼에서 시작 → 밀가루 → 계란 → 우유 → 버터를 차례로 직접 넣고(현재 재료만 활성) → 맛 선택(분말 추가 연출) → 주걱으로 원형 드래그해 섞기.
-//   재료 투입량은 자동(계량/수량 설정 없음). 이미 넣은 재료는 다시 넣을 수 없다. 설탕·이스트는 밀가루와 함께 내부에서 자동 처리(UI 비노출).
-//   섞기가 시작되면(진행도 > 2%) 맛은 바꿀 수 없다.
+// 1단계: 재료 직접 넣기 → 맛 선택 → 섞기 (모두 1/5 단계 안에서 진행)
+//   하단 재료 버튼 = "장착": 누르면 재료(봉투/계란/우유팩/버터)가 포인터를 따라다닌다. 볼 위에서 직접 조작해 넣는다.
+//     밀가루·우유: 볼 위에서 누르고 있는 동안 쏟아짐(정해진 양까지) / 계란·버터: 볼 위에서 누르면(터치는 손가락을 떼면) 투입
+//   순서는 강제하지 않지만 추천 재료(밀가루→계란→우유→버터)를 문구·버튼 강조로 안내한다. 4재료가 모두 완료돼야 맛 선택 → 주걱 활성화.
+//   재료 양은 자동(계량 UI 없음). 설탕·이스트는 밀가루와 함께 내부 처리. 섞기가 시작되면(진행도 > 2%) 맛은 바꿀 수 없다.
 import { FLAVORS, setFlavor, setRecipe, addIngredient, recalc } from '../state/dough.js';
 import { BY_ID } from '../data/ingredients.js';
 import { BOWL_FLOOR, BOWL_INNER_R } from '../render/world.js';
@@ -10,26 +11,23 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NEED = 16;           // 섞임 100%에 필요한 (가중) 이동 거리
 const MAX_STEP = 0.5;      // 한 이벤트로 인정하는 최대 이동 (순간이동 방지)
 const LOCK_MIX = 0.02;     // 이 이상 섞이면 맛 변경 불가
+const TOUCH_LIFT = 70;     // 터치: 손가락에 가려지지 않게 재료를 손가락 위쪽(px)에 둔다
 
-const STEPS = {
-  flour: { icon: '🌾', name: '밀가루', title: '밀가루를 넣으세요.' },
-  egg: { icon: '🥚', name: '계란', title: '계란을 넣으세요.' },
-  milk: { icon: '🥛', name: '우유', title: '우유를 넣으세요.' },
-  butter: { icon: '🧈', name: '버터', title: '버터를 넣으세요.' },
+const ORDER = ['flour', 'egg', 'milk', 'butter'];
+const MATS = {
+  flour: { icon: '🌾', name: '밀가루', title: '밀가루를 보울 위에 뿌려주세요.', hint: '보울 위에서 누르고 있으면 쏟아져요' },
+  egg: { icon: '🥚', name: '계란', title: '계란을 깨뜨려 넣어주세요.', hint: '보울 위에서 눌러 깨뜨려요' },
+  milk: { icon: '🥛', name: '우유', title: '우유를 따라주세요.', hint: '보울 위에서 누르고 있으면 따라져요' },
+  butter: { icon: '🧈', name: '버터', title: '버터를 넣어주세요.', hint: '보울 위에서 눌러 떨어뜨려요' },
 };
-const TITLES = { ...Object.fromEntries(Object.entries(STEPS).map(([k, v]) => [k, v.title])), flavor: '어떤 맛으로 만들까요?', mix: '재료를 섞어주세요.' };
 const POWDER_BAG = { cocoa: { body: '#8B5A3C', stripe: '#3A2113' }, matcha: { body: '#8DB46A', stripe: '#456B2B' }, berry: { body: '#E895A9', stripe: '#C4476A' } };
 
-const mx = { phase: 'flour', busy: false, drag: null, dirMemory: 0, timers: [], panelKey: '' };
+// held: 장착 중인 재료 / prog: 가루·우유 진행률(0~1, 1이면 완료) / busy: 투입 연출(계란 깨짐·맛 분말) 진행 중
+const mx = { phase: 'ing', held: null, busy: false, drag: null, dirMemory: 0, timers: [], panelKey: '', prog: {}, spatulaOn: false };
 
-function computePhase(d) {
-  if (!d.ingredients.flour) return 'flour';
-  if (!d.ingredients.egg) return 'egg';
-  if (!d.ingredients.milk) return 'milk';
-  if (!d.ingredients.butter) return 'butter';
-  if (!d.flavorChosen) return 'flavor';
-  return 'mix';
-}
+const isDone = (d, k) => !!d.ingredients[k] && !(k in mx.prog && mx.prog[k] < 1);
+const recommended = d => ORDER.find(k => !isDone(d, k)) || null;
+function computePhase(d) { if (recommended(d)) return 'ing'; return d.flavorChosen ? 'mix' : 'flavor'; }
 function clampBowl(p) { const r = Math.hypot(p.x, p.z); if (r > BOWL_INNER_R) { p.x *= BOWL_INNER_R / r; p.z *= BOWL_INNER_R / r; } return p; }
 // 주걱 끝이 닿는 재료 표면 높이 (가루 더미 / 섞인 반죽)
 function surfaceH(ctx, x, z) {
@@ -38,58 +36,88 @@ function surfaceH(ctx, x, z) {
   return h;
 }
 const tipY = (ctx, x, z) => BOWL_FLOOR + Math.max(0.06, surfaceH(ctx, x, z) - 0.1);     // 끝이 재료 속에 살짝 잠김
+// 포인터 → 재료가 떠 있는 높이 평면 위의 월드 좌표 (터치는 손가락 위쪽)
+function heldPoint(ctx, e) {
+  const ev = { clientX: e.clientX, clientY: e.clientY - (e.pointerType === 'touch' ? TOUCH_LIFT : 0) };
+  return ctx.engine.groundAt(ctx.engine.ndc(ev), ctx.world.fx.planeY);
+}
 
 export const mixStage = {
   id: 'mix', name: '재료 섞기',
   view: { look: [0, 1.05, 0.1], pitch: 50, fitW: 4.6 },        // 위에서 비스듬히: 볼의 깊이와 재료의 입체감
   layout: { bowl: true, mix: true },
-  title: () => TITLES[mx.phase],
+  title: ctx => {
+    const d = ctx.state.dough;
+    if (mx.phase === 'mix') return '재료를 섞어주세요.';
+    if (mx.phase === 'flavor') return '어떤 맛으로 만들까요?';
+    return mx.held ? MATS[mx.held].title : '재료를 넣어주세요.';
+  },
 
   resetFields(ctx) {
     const d = ctx.state.dough;
     ctx.world.fx.cancelAll(); mx.timers.forEach(clearTimeout); mx.timers = [];
     d.ingredients = {}; d.solids = []; d.mix = 0; d.mixed = false; d.body = null; d.flavor = 'plain'; d.flavorChosen = false;
-    recalc(d); ctx.world.mixVisual.reset(); mx.drag = null; mx.busy = false; mx.phase = 'flour';
+    recalc(d); ctx.world.mixVisual.reset(); mx.drag = null; mx.busy = false; mx.held = null; mx.prog = {}; mx.phase = 'ing'; mx.spatulaOn = false; mx.panelKey = '';
   },
 
   hint: ctx => {
     const d = ctx.state.dough;
-    if (mx.phase === 'mix') return d.mixed ? '다 섞였어요! 다음으로 가요' : (d.mix <= LOCK_MIX ? '주걱을 원으로 돌려요' : '계속 돌려요');
+    if (mx.phase === 'mix') return d.mixed ? '다 섞였어요! 다음으로 가요' : (d.mix <= LOCK_MIX ? '주걱으로 저어서 반죽을 만들어보세요' : '계속 돌려요');
     if (mx.phase === 'flavor') return '하나만 골라요';
-    return mx.busy ? '쏟는 중…' : '아래 버튼을 눌러요';
+    if (mx.held) return MATS[mx.held].hint;
+    const r = recommended(d); return r ? `다음은 ${MATS[r].name}! 아래에서 골라요` : '';
   },
   meters: () => [],
   canNext: ctx => ctx.state.dough.mixed,
   nextLabel: '반죽하기 →',
 
   enter(ctx) {
-    const d = ctx.state.dough; mx.drag = null; mx.dirMemory = 0; mx.busy = false; mx.panelKey = ''; mx.phase = computePhase(d);
-    ctx.world.spatula.visible = mx.phase === 'mix'; ctx.world.leanT.set(0, 0);
-    if (mx.phase === 'mix') { ctx.world.toolTarget.set(1.5, BOWL_FLOOR + 1.3, 0.6); ctx.world.spatula.position.copy(ctx.world.toolTarget); }
+    const d = ctx.state.dough; mx.drag = null; mx.dirMemory = 0; mx.busy = false; mx.held = null; mx.panelKey = ''; mx.prog = {}; mx.spatulaOn = false;
+    mx.phase = computePhase(d); ctx.world.spatula.visible = false; ctx.world.leanT.set(0, 0);
   },
-  exit(ctx) { ctx.world.fx.cancelAll(); mx.timers.forEach(clearTimeout); mx.timers = []; ctx.world.spatula.visible = false; ctx.world.leanT.set(0, 0); mx.drag = null; },
+  exit(ctx) { ctx.world.fx.cancelAll(); mx.timers.forEach(clearTimeout); mx.timers = []; ctx.world.spatula.visible = false; ctx.world.leanT.set(0, 0); mx.drag = null; mx.held = null; mx.spatulaOn = false; ctx.ui.setToolButton(null); },
 
-  // ── 재료 투입: 데이터는 자동 수량으로 즉시 반영하고, 3D 연출이 끝나면 다음 재료로 넘어간다 ──
-  addStep(ctx, kind) {
-    const d = ctx.state.dough, fx = ctx.world.fx, mv = ctx.world.mixVisual;
-    if (mx.busy || mx.phase !== kind) return;                       // 현재 재료만, 중복 투입 불가
-    mx.busy = true; mx.panelKey = '';
-    const done = () => { mx.busy = false; mx.phase = computePhase(d); mx.panelKey = ''; if (mx.phase === 'mix') this.activateSpatula(ctx); };
+  // ── 재료 장착 / 해제 (버튼). 같은 버튼을 다시 누르면 해제 ──
+  toggleHeld(ctx, kind) {
+    const d = ctx.state.dough;
+    if (mx.busy || mx.phase !== 'ing' || isDone(d, kind)) return;
+    if (mx.held === kind) { this.unequip(ctx); return; }
+    mx.held = kind; mx.panelKey = ''; const fx = ctx.world.fx, mv = ctx.world.mixVisual;
+    const finish = () => { mx.held = null; mx.panelKey = ''; };
     if (kind === 'flour') {
-      for (let i = 0; i < 3; i++) addIngredient(d, 'flour');
-      addIngredient(d, 'sugar'); for (let i = 0; i < 2; i++) addIngredient(d, 'yeast');          // 설탕·이스트: 내부 자동 처리
-      fx.play('powder', { key: 'flour', color: '#F5F0E4', amount: 150, bag: { body: '#D9C59B', stripe: '#B9573A' } }, done);
-    } else if (kind === 'egg') {
-      addIngredient(d, 'egg'); const [x, z] = mv.slot(d.ingredients.egg.order, 1);
-      fx.play('egg', { x, z }, done);
+      fx.equip('flour', {
+        key: 'flour', amount: 150, rate: 55, pps: 120, color: '#F5F0E4', size: [0.022, 0.018], progress: mx.prog.flour || 0,
+        onStart: () => { if (!d.ingredients.flour) { for (let i = 0; i < 3; i++) addIngredient(d, 'flour'); addIngredient(d, 'sugar'); for (let i = 0; i < 2; i++) addIngredient(d, 'yeast'); mx.prog.flour = 0; } },   // 설탕·이스트: 내부 자동 처리
+        onProgress: f => { mx.prog.flour = f; }, onDone: () => { mx.prog.flour = 1; finish(); },
+      });
     } else if (kind === 'milk') {
-      addIngredient(d, 'milk'); fx.play('milk', { key: 'milk', amount: 50 }, done);
+      fx.equip('milk', {
+        key: 'milk', amount: 50, rate: 22, pps: 170, color: '#F9F9F5', size: [0.024, 0.012], progress: mx.prog.milk || 0,
+        onStart: () => { if (!d.ingredients.milk) { addIngredient(d, 'milk'); mx.prog.milk = 0; } },
+        onProgress: f => { mx.prog.milk = f; }, onDone: () => { mx.prog.milk = 1; finish(); },
+      });
+    } else if (kind === 'egg') {
+      fx.equip('egg', {
+        onUse: from => {
+          addIngredient(d, 'egg'); const [x, z] = mv.slot(d.ingredients.egg.order, 1);
+          mx.held = null; mx.busy = true; mx.panelKey = '';
+          fx.play('egg', { x, z, from }, () => { mx.busy = false; mx.panelKey = ''; });
+        },
+      });
     } else if (kind === 'butter') {
-      addIngredient(d, 'butter'); const sd = d.solids[d.solids.length - 1], [x, z] = mv.slot(d.ingredients.butter.order, 1);
-      sd.scatter = [x, z]; sd.rot = [0, Math.random() * 6.28, 0]; sd.born = performance.now() / 1000;      // 쌓인 재료 위로 떨어져 안착 (DoughMesh)
-      mx.timers.push(setTimeout(done, 900));
+      const order = Object.keys(d.ingredients).filter(k => !BY_ID[k].hidden).length;            // 추가될 슬롯 순서
+      fx.equip('butter', {
+        yaw: Math.random() * 6.28, slot: () => mv.slot(order, 1),
+        onLand: (x, z) => {
+          addIngredient(d, 'butter'); const sd = d.solids[d.solids.length - 1];
+          sd.scatter = [x, z]; sd.rot = [0, Math.random() * 6.28, 0]; sd.born = performance.now() / 1000 - 5;       // 이미 떨어진 상태로 쌓인 재료 위에 안착
+          mx.busy = false; mx.panelKey = '';
+        },
+      });
     }
   },
+  unequip(ctx) { ctx.world.fx.unequip(); mx.held = null; mx.panelKey = ''; },
+
   // ── 맛 선택: 섞기 시작 전까지만 변경 가능. 플레인은 추가 재료 없음, 그 외는 분말이 볼에 쏟아져 들어간다 ──
   chooseFlavor(ctx, id) {
     const d = ctx.state.dough, fx = ctx.world.fx;
@@ -97,36 +125,42 @@ export const mixStage = {
     if (d.flavorChosen && id === d.flavor) return;
     mx.busy = true; mx.panelKey = '';
     const prevMix = d.mix; setFlavor(d, id); d.mix = prevMix; d.flavorChosen = true;                  // 기존 재료는 그대로 (초기화 없음)
-    const done = () => { mx.busy = false; mx.phase = 'mix'; mx.panelKey = ''; this.activateSpatula(ctx); };
+    const done = () => { mx.busy = false; mx.phase = 'mix'; mx.panelKey = ''; };
     const f = FLAVORS[id];
     if (!f.ing) { done(); return; }
     const spec = BY_ID[f.ing], bag = POWDER_BAG[f.ing] || {};
     fx.play('powder', { key: f.ing, color: spec.color, amount: f.taps * spec.unit, scale: 0.62, bag: { ...bag, label: '#FFFFFF' } }, done);
   },
-  activateSpatula(ctx) { const w = ctx.world; w.spatula.visible = true; w.toolTarget.set(1.5, BOWL_FLOOR + 1.3, 0.6); w.spatula.position.copy(w.toolTarget); },
+  activateSpatula(ctx) { const w = ctx.world; w.spatula.visible = true; w.toolTarget.set(1.5, BOWL_FLOOR + 1.3, 0.6); w.spatula.position.copy(w.toolTarget); mx.spatulaOn = true; },
   // 테스트/되돌아오기용: 한 번에 자동 투입
   debugFill(ctx, flavor = 'plain') {
     const d = ctx.state.dough; setRecipe(d, flavor); const mv = ctx.world.mixVisual;
     const sd = d.solids.find(s => s.type === 'butter'); if (sd) { const [x, z] = mv.slot(d.ingredients.butter.order, 1); sd.scatter = [x, z]; sd.rot = [0, 1, 0]; }
-    mx.phase = 'mix'; mx.busy = false; mx.panelKey = ''; this.activateSpatula(ctx);
+    ctx.world.fx.cancelAll(); mx.held = null; mx.prog = {}; mx.phase = 'mix'; mx.busy = false; mx.panelKey = ''; this.activateSpatula(ctx);
   },
 
-  // ── 하단 UI: 지금 필요한 것만 ──
+  // ── 하단 UI: 재료 4개(장착 선택) / 맛 선택 / (섞기 중) 없음 ──
   rebuildPanel(ctx) {
     const d = ctx.state.dough, flavorRow = mx.phase === 'flavor' || (mx.phase === 'mix' && d.mix <= LOCK_MIX);
-    const key = `${mx.phase}|${mx.busy}|${flavorRow}`; if (key === mx.panelKey) return; mx.panelKey = key;
-    if (mx.phase in STEPS) {
-      const s = STEPS[mx.phase];
+    const rec = recommended(d), key = `${mx.phase}|${mx.busy}|${mx.held}|${rec}|${ORDER.map(k => +isDone(d, k)).join('')}|${flavorRow}|${d.flavor}`; if (key === mx.panelKey) return; mx.panelKey = key;
+    ctx.ui.setToolButton(mx.held ? '내려놓기' : null, false, () => this.unequip(ctx));
+    if (mx.phase === 'ing') {
       ctx.ui.setPanel(el => {
-        const row = document.createElement('div'); row.className = 'ing-grid single';
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'ing big'; b.dataset.step = mx.phase; b.disabled = mx.busy;
-        b.innerHTML = `<span class="ic">${s.icon}</span><span class="nm">${s.name} 넣기</span>`; b.addEventListener('click', () => this.addStep(ctx, mx.phase)); row.appendChild(b); el.appendChild(row);
+        const row = document.createElement('div'); row.className = 'ing-grid mats';
+        for (const k of ORDER) {
+          const m = MATS[k], done = isDone(d, k), b = document.createElement('button'); b.type = 'button'; b.dataset.step = k;
+          b.className = 'ing big' + (done ? ' done' : '') + (mx.held === k ? ' sel' : '') + (!mx.held && rec === k ? ' rec' : '');
+          b.disabled = done || (mx.busy && mx.held !== k);
+          b.innerHTML = `<span class="ic">${done ? '✓' : m.icon}</span><span class="nm">${m.name}</span>`;
+          b.addEventListener('click', () => this.toggleHeld(ctx, k)); row.appendChild(b);
+        }
+        el.appendChild(row);
       });
     } else if (flavorRow) {
       ctx.ui.setPanel(el => {
         const row = document.createElement('div'); row.className = 'ing-grid flavors';
         for (const [id, f] of Object.entries(FLAVORS)) {
-          const b = document.createElement('button'); b.type = 'button'; b.className = 'ing big'; b.dataset.flavor = id; b.disabled = mx.busy;
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'ing big' + (d.flavorChosen && id === d.flavor ? ' sel' : ''); b.dataset.flavor = id; b.disabled = mx.busy;
           b.innerHTML = `<span class="ic">${f.icon}</span><span class="nm">${f.name}</span>`; b.addEventListener('click', () => this.chooseFlavor(ctx, id)); row.appendChild(b);
         }
         el.appendChild(row);
@@ -135,13 +169,25 @@ export const mixStage = {
   },
 
   update(dt, ctx) {
-    const d = ctx.state.dough; this.rebuildPanel(ctx);
-    document.querySelectorAll('#panel [data-flavor]').forEach(b => b.classList.toggle('has', d.flavorChosen && b.dataset.flavor === d.flavor));
+    const d = ctx.state.dough; if (!mx.busy) mx.phase = computePhase(d);
+    this.rebuildPanel(ctx);
+    if (mx.phase === 'mix' && !mx.spatulaOn) this.activateSpatula(ctx);           // 재료를 모두 넣고 맛까지 정해야 주걱 활성화
+    if (mx.phase !== 'mix' && ctx.world.spatula.visible) { ctx.world.spatula.visible = false; mx.spatulaOn = false; }
     if (mx.phase === 'mix' && !mx.drag) { const t = ctx.engine.time; ctx.world.toolTarget.set(1.5 + Math.sin(t * 1.5) * 0.05, BOWL_FLOOR + 1.3, 0.6); }   // 대기 중 주걱은 볼 가장자리에서 살짝 흔들림
   },
 
   pointer: {
+    // 마우스 이동(버튼 안 누른 상태): 장착한 재료가 커서를 따라다닌다
+    hover(ctx, e) {
+      if (mx.phase !== 'ing' || !mx.held || e.pointerType === 'touch') return;
+      const p = heldPoint(ctx, e); if (p) ctx.world.fx.aim(p.x, p.z);
+    },
     down(ctx, e) {
+      const fx = ctx.world.fx;
+      if (mx.phase === 'ing') {
+        if (!mx.held || mx.busy) return;
+        const p = heldPoint(ctx, e); if (p) fx.aim(p.x, p.z); fx.press(true); mx.drag = { held: true }; return;
+      }
       if (mx.phase !== 'mix' || mx.busy) return;
       const p = ctx.engine.groundAt(ctx.engine.ndc(e), BOWL_FLOOR + 0.6); if (!p) return;
       mx.drag = { prev: clampBowl(p) }; mx.dirMemory = 0;
@@ -149,6 +195,7 @@ export const mixStage = {
     },
     move(ctx, e) {
       const dr = mx.drag; if (!dr) return;
+      if (dr.held) { const p = heldPoint(ctx, e); if (p) ctx.world.fx.aim(p.x, p.z); return; }
       const raw = ctx.engine.groundAt(ctx.engine.ndc(e), BOWL_FLOOR + 0.6); if (!raw) return;
       const p = clampBowl(raw), prev = dr.prev, w = ctx.world;
       w.toolTarget.set(p.x, tipY(ctx, p.x, p.z), p.z);
@@ -172,6 +219,17 @@ export const mixStage = {
       w.dough.group.rotation.y += dth * 0.5;
       if (!d.mixed && d.mix >= 1) { d.mixed = true; ctx.ui.toast('반죽 완성!'); }
     },
-    up(ctx) { mx.drag = null; ctx.world.leanT.set(0, 0); },
+    up(ctx, e) {
+      const dr = mx.drag; mx.drag = null; ctx.world.leanT.set(0, 0);
+      if (!dr || !dr.held) return;
+      const fx = ctx.world.fx; fx.press(false);
+      if (mx.held === 'egg' || mx.held === 'butter') {               // 계란·버터는 볼 위에서만 유효 (손가락/버튼을 뗄 때 투입)
+        if (e && e.clientX != null) { const p = heldPoint(ctx, e); if (p) fx.aim(p.x, p.z); }
+        if (!fx.heldOver) { ctx.ui.toast('보울 위에서 놓아주세요'); return; }
+        fx.useHeld();
+        if (mx.held === 'butter') { mx.held = null; mx.busy = true; mx.panelKey = ''; }
+      }
+    },
+    cancel(ctx) { mx.drag = null; ctx.world.fx.press(false); ctx.world.leanT.set(0, 0); },
   },
 };

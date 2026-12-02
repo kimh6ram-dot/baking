@@ -12,8 +12,13 @@ const URL = process.argv[2] || 'https://kimh6ram-dot.github.io/baking/';
   await p.screenshot({ path: path.join(ROOT, 'screenshot', 'live_intro.png') });
   const next = async () => { await p.click('#btn-next'); await p.waitForTimeout(800); };
   await p.click('#btn-start'); await p.waitForTimeout(1200);
-  // 실제 투입 순서 확인(밀가루→계란→우유→버터→맛): 버튼을 차례로 눌러 연출이 끝날 때까지 기다린다
-  for (const k of ['flour', 'egg', 'milk', 'butter']) { await p.click('[data-step="' + k + '"]'); await p.waitForFunction(() => !__game.world.fx.busy && !/쏟는/.test(document.getElementById('hint').textContent), null, { timeout: 20000 }); await p.waitForTimeout(300); }
+  // 실제 조작: 재료 버튼=장착 → 볼 위에서 누르기(밀가루/우유는 유지, 계란/버터는 클릭)
+  const scr = (x, z) => p.evaluate(([x, z]) => { const g = __game, c = g.engine.camera, v = c.position.clone().set(x, g.world.fx.planeY, z).project(c), r = g.engine.canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }, [x, z]);
+  for (const k of ['flour', 'egg', 'milk', 'butter']) {
+    await p.click('[data-step="' + k + '"]'); await p.waitForTimeout(300); const pt = await scr(0, 0.1); await p.mouse.move(pt.x, pt.y); await p.mouse.down();
+    if (k === 'flour' || k === 'milk') await p.waitForFunction(kk => __game.state.dough.ingredients[kk] && !__game.world.fx.held, k, { timeout: 25000 }); else await p.mouse.up();
+    await p.mouse.up().catch(() => {}); await p.waitForFunction(kk => __game.state.dough.ingredients[kk] && !__game.world.fx.busy && !__game.world.fx.held, k, { timeout: 25000 }); await p.waitForTimeout(500);
+  }
   await p.click('[data-flavor="matcha"]'); await p.waitForFunction(() => !__game.world.fx.busy && __game.state.dough.flavorChosen, null, { timeout: 20000 }); await p.waitForTimeout(500);
   await p.evaluate(() => { const d = __game.state.dough; d.mix = 1; d.mixed = true; }); await next();                 // 1 재료 섞기
   await p.evaluate(() => { __game.state.dough.knead = 1; }); await next();                                              // 2 반죽하기

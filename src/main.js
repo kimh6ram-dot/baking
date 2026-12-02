@@ -21,7 +21,7 @@ class Game {
     this.bindUI();
     bindPointer(this.engine.canvas, () => {
       const st = STAGES[this.state.stageIndex].pointer || {};
-      return { down: e => st.down && st.down(this.ctx, e), move: e => st.move && st.move(this.ctx, e), up: e => st.up && st.up(this.ctx, e),
+      return { hover: e => st.hover && st.hover(this.ctx, e), down: e => st.down && st.down(this.ctx, e), move: e => st.move && st.move(this.ctx, e), up: e => st.up && st.up(this.ctx, e),
         cancel: e => (st.cancel ? st.cancel(this.ctx, e) : st.up && st.up(this.ctx, e)),
         pinch: (e, ratio) => { if (this.engine.zoomEnabled) this.engine.zoomBy(ratio); } };   // 두 손가락 핀치 = 확대/축소
     });
