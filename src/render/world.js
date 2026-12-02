@@ -20,12 +20,14 @@ const mat = (c, o = {}) => new THREE.MeshLambertMaterial({ color: c, ...o });
 export class World {
   constructor(engine) {
     this.engine = engine; const scene = engine.scene;
-    // 조명: 따뜻한 반구광 + 방향광(그림자)
-    this.hemi = new THREE.HemisphereLight(0xfff7ee, 0xcbc0b2, 1.05); scene.add(this.hemi);
-    const sun = this.sun = new THREE.DirectionalLight(0xfff6ea, 1.2);
-    sun.position.set(4, 10, 6); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
-    Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 }); sun.shadow.bias = -0.0008;
+    // 조명: 환경광은 낮추고(명암 대비 확보) 좌측 전면 상단 주광원 + 반대편 약한 보조광. 모두 중립적인 따뜻한 색.
+    // (r170 물리 단위: 램버트 확산 = 알베도 × 조도/π → 주광 2.5 ≈ 0.8, 환경광 1.0 ≈ 0.32)
+    this.hemi = new THREE.HemisphereLight(0xfff3df, 0x8c5c32, 0.9); scene.add(this.hemi);
+    const sun = this.sun = new THREE.DirectionalLight(0xfff0d6, 2.3);
+    sun.position.set(-4.5, 10, 6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
     scene.add(sun);
+    this.fill = new THREE.DirectionalLight(0xffe3c2, 0.55); this.fill.position.set(6, 4, 3); scene.add(this.fill);
     this.ovenLight = new THREE.PointLight(0xff9a4a, 0, 20); this.ovenLight.position.set(0, 2.2, 0.5); scene.add(this.ovenLight);
 
     // 작업대 + 뒷벽
@@ -37,12 +39,13 @@ export class World {
 
     // 도마 (+ 굽기용 트레이)
     const bt = boardTexture();
+    this.boardMap = bt; this.boardWood = woodTexture(); this.boardWood.repeat.set(1.9, 1.7);                 // 믹싱 중엔 도마를 키워 작업대 나무와 같은 질감으로
     this.board = new THREE.Mesh(new THREE.BoxGeometry(5.0, BOARD_TOP, 4.2), new THREE.MeshLambertMaterial({ map: bt }));
-    this.board.position.set(0, BOARD_TOP / 2, 0.2); this.board.receiveShadow = true; this.board.castShadow = true; scene.add(this.board);
+    this.board.material.map = this.boardWood; this.board.position.set(0, BOARD_TOP / 2, 0.2); this.board.receiveShadow = true; this.board.castShadow = true; scene.add(this.board);
     this.oven = new Oven(); this.tray = this.oven.group; scene.add(this.oven.group);   // tray.visible = 오븐(트레이 포함) 표시
     this.paper = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 3.8), new THREE.MeshLambertMaterial({ map: parchmentTexture() }));
     this.paper.rotation.x = -Math.PI / 2; this.paper.rotation.z = 0.03; this.paper.position.set(0, BOARD_TOP + 0.003, 0.2); this.paper.receiveShadow = true; this.paper.visible = false; scene.add(this.paper);
-    this.bg = new THREE.Color('#E9E2D6'); this.bgTarget = new THREE.Color('#E9E2D6');
+    this.bg = new THREE.Color('#C98F57'); this.bgTarget = new THREE.Color('#C98F57');
 
     // 유리 믹싱 볼
     this.bowl = this.makeBowl(); this.bowl.position.y = BOWL_FLOOR; scene.add(this.bowl);
@@ -82,22 +85,38 @@ export class World {
   addProps(scene) {
     // 배경 소품: 작고 낮은 채도로 멀리 → 작업대보다 반죽이 먼저 눈에 들어오게
     const canister = (x, z, h, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, h, 20), mat(c)); m.position.set(x, h / 2, z); m.castShadow = true; scene.add(m);
-      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.53, 0.53, 0.1, 20), mat('#B5A58F')); lid.position.set(x, h + 0.05, z); scene.add(lid); };
-    canister(-4.6, -4.6, 1.15, '#DDD4C5'); canister(-3.5, -5.2, 0.85, '#D2C8B7'); canister(4.6, -4.8, 1.0, '#D9D0C0');
-    const towel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.07, 0.8), mat('#C7A397')); towel.position.set(3.9, 0.035, -2.3); towel.rotation.y = 0.4; scene.add(towel);
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.53, 0.53, 0.1, 20), mat('#9A7B58')); lid.position.set(x, h + 0.05, z); scene.add(lid); };
+    canister(-4.6, -4.6, 1.15, '#E9DCC4'); canister(-3.5, -5.2, 0.85, '#DDB98A'); canister(4.6, -4.8, 1.0, '#E4D3B4');
+    const towel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.07, 0.8), mat('#C9705F')); towel.position.set(3.9, 0.035, -2.3); towel.rotation.y = 0.4; scene.add(towel);
   }
   makeBowl() {
-    // 실제 유리 볼에 가까운 느낌: 바깥벽 + 안쪽벽을 하나의 프로파일(FrontSide)로 → 이중 렌더로 생기던 겹침선 제거. 매트한 연한 청록 + 두꺼운 테두리/바닥
+    // 유리 볼: 단일 프로파일(FrontSide). 균일한 회색 반투명 대신 "가운데는 거의 투명, 가장자리는 프레넬로 진해지고, 광원 방향엔 선명한 반사광".
+    // 알파에 프레넬·스페큘러를 더해(onBeforeCompile) 내부 재료가 뿌옇지 않게 선명하게 보이고 두께감이 생긴다.
     const pts = [[0, -0.14], [0.95, -0.14], [1.35, 0.04], [1.75, 0.55], [2.05, 1.25], [2.12, 1.6], [2.04, 1.62], [1.97, 1.3], [1.68, 0.74], [1.32, 0.26], [0.92, 0.06], [0, 0.02]].map(p => new THREE.Vector2(p[0], p[1]));
-    const glass = new THREE.Mesh(new THREE.LatheGeometry(pts, 56), new THREE.MeshLambertMaterial({ color: '#D3E3E1', transparent: true, opacity: 0.2, side: THREE.FrontSide, depthWrite: false }));
-    glass.renderOrder = 5;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.06, 8, 56), new THREE.MeshLambertMaterial({ color: '#E4EFED', transparent: true, opacity: 0.5, depthWrite: false }));
-    rim.rotation.x = Math.PI / 2; rim.position.y = 1.61; rim.renderOrder = 5;
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.0, 0.16, 40), new THREE.MeshLambertMaterial({ color: '#C9DCD9', transparent: true, opacity: 0.32, depthWrite: false })); base.position.y = -0.06; base.renderOrder = 5;
-    const g = new THREE.Group(); g.add(glass, rim, base); return g;
+    const glass = (color, opacity, shin, edge, spec = 0xffffff) => {
+      const m = new THREE.MeshPhongMaterial({ color, transparent: true, opacity, specular: spec, shininess: shin, side: THREE.FrontSide, depthWrite: false });
+      m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+        float fres = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.2);
+        float sp = max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));
+        diffuseColor.a = clamp(diffuseColor.a + fres * ${edge.toFixed(2)} + sp * 0.6, 0.0, 0.7);
+        #include <opaque_fragment>`); };
+      return m;
+    };
+    const wall = new THREE.Mesh(new THREE.LatheGeometry(pts, 64), glass('#8CC9C0', 0.07, 60, 0.42, 0x000000)); wall.renderOrder = 5;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.08, 0.055, 10, 64), glass('#E6F7F4', 0.55, 90, 0.2)); rim.rotation.x = Math.PI / 2; rim.position.y = 1.61; rim.renderOrder = 5;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 1.0, 0.16, 40), glass('#7DBDB4', 0.2, 90, 0.5)); base.position.y = -0.06; base.renderOrder = 5;
+    // 볼 아래 접촉 그림자 (작업대/도마에 맺히는 부드러운 그림자)
+    const c = document.createElement('canvas'); c.width = c.height = 128; const cg = c.getContext('2d'), gr = cg.createRadialGradient(64, 64, 30, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(50,24,6,0.16)'); gr.addColorStop(0.72, 'rgba(50,24,6,0.2)'); gr.addColorStop(1, 'rgba(50,24,6,0)'); cg.fillStyle = gr; cg.fillRect(0, 0, 128, 128);
+    const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 4.9), new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = -BOWL_FLOOR + BOARD_TOP + 0.006; sh.renderOrder = 1;
+    // 창문 같은 얇은 반사 줄무늬(좌측 크게, 우측 가늘게): 면적 큰 하이라이트 얼룩 대신 유리 곡면의 선명한 반사광
+    const outer = pts.slice(2, 7).map(p => new THREE.Vector2(p.x * 1.004, p.y));
+    const streak = (phi, len, op) => { const s = new THREE.Mesh(new THREE.LatheGeometry(outer, 6, phi, len), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: op, depthWrite: false })); s.renderOrder = 6; return s; };
+    const g = new THREE.Group(); g.add(sh, wall, rim, base, streak(-0.95, 0.12, 0.38), streak(-0.7, 0.035, 0.26), streak(0.7, 0.05, 0.24)); return g;
   }
   // 단계별 월드 배치
-  setLayout({ bowl, mix, tray, paper }) { this.bowlOn = bowl; this.mixMode = mix; this.tray.visible = !!tray; this.board.visible = !tray; this.paper.visible = !!paper && !tray; }
+  setLayout({ bowl, mix, tray, paper }) { const bm = mix ? this.boardWood : this.boardMap; if (this.board.material.map !== bm) { this.board.material.map = bm; this.board.material.needsUpdate = true; } this.bowlOn = bowl; this.mixMode = mix; this.tray.visible = !!tray; this.board.visible = !tray; this.paper.visible = !!paper && !tray; }
   setOven(on) { this.ovenOn = on; }
   update(dt, time, d) {
     const k = 1 - Math.exp(-6 * dt);
@@ -113,8 +132,8 @@ export class World {
     this.ovenLight.intensity += ((this.tray.visible ? (this.ovenOn ? 3.2 : 0.9) : 0) - this.ovenLight.intensity) * k;       // 오븐 밖에서는 주황 점광 없음
     // 오븐 안에서는 주방 조명을 낮추고 따뜻한 주황빛 위주로, 배경도 어둡게
     const inOven = this.tray.visible;
-    this.hemi.intensity += ((inOven ? 0.45 : 1.05) - this.hemi.intensity) * k; this.sun.intensity += ((inOven ? 0.35 : 1.25) - this.sun.intensity) * k;
-    this.bgTarget.set(inOven ? '#2A140A' : '#E9E2D6'); this.bg.lerp(this.bgTarget, k); this.engine.scene.background.copy(this.bg);
+    this.hemi.intensity += ((inOven ? 0.5 : 0.9) - this.hemi.intensity) * k; this.sun.intensity += ((inOven ? 0.8 : 2.3) - this.sun.intensity) * k; this.fill.intensity += ((inOven ? 0 : 0.55) - this.fill.intensity) * k;
+    this.bgTarget.set(inOven ? '#2A140A' : '#C98F57'); this.bg.lerp(this.bgTarget, k); this.engine.scene.background.copy(this.bg);
     this.oven.update(dt, time, clampHeat(d.bake), this.ovenOn);
     // 도구가 목표 위치로 부드럽게 이동
     for (const t of [this.spatula, this.rollingPin]) if (t.visible) { t.position.lerp(this.toolTarget, 1 - Math.exp(-18 * dt)); }
