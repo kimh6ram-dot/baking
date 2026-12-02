@@ -88,3 +88,8 @@ npm run deploy    # 빌드 후 dist 를 gh-pages 브랜치로 푸시 (Pages 갱�
 `node tools/qa_hold.cjs mouse|touch` 1단계(들고 넣기·맛·섞기), `node tools/qa_simple.cjs` 전체 흐름(자동 재료·맛·반죽 변형 수치·쿠키 커터·굽기·꾸미기·결과·저장·공유·다시 만들기·레이아웃), `stress_dough.cjs`(변형 안정성), `qa_deco.cjs`(펜 연속성·표면 밀착·토핑 규칙), `qa_nav_touch.cjs`(이전 단계 이동·재시작·터치/핀치), `qa_visual.cjs`(단계별 화면 캡처),
 `qa_cutout.mjs`(외곽선 메시 무결성), `qa_outlines.cjs`(실루엣), `qa_live.cjs`(배포 사이트).
 한계: Safari(WebKit)·실제 인앱 브라우저 실기 검증은 하지 못함(Chrome 헤드리스 + UA 시뮬레이션만).
+
+## 2026-12-02 개선 (우유·섞기·발효빵)
+- **우유 줄기**: 현재 입구 위치 하나만으로 매 프레임 포물선을 다시 계산(과거 좌표 누적 없음 → 고리/잔상 없음). 단면 기준축 고정. 테스트 `tools/qa_milk.cjs`.
+- **섞기(`src/render/batter.js`)**: 96×96 색·커버리지·높이 필드. 주걱 이동 방향으로 반-라그랑주 이류, 색 수렴 → 반죽 돔 → 0.72 에서 DoughMesh 인계. 접촉한 이동만 인정(볼 밖 무효), 원 그리기 약 5~8초. 테스트 `tools/qa_stir.cjs`.
+- **빵 형태**: 컷아웃이 외곽선→중심 둥근 돔(최소 두께 보장), 굽기 중 `DoughBody.render` 가 림 거리 기반 국소 팽창 + 외곽선 평활화(D 변위장) + 비대칭. 최소 두께 ≈1.2cm. 테스트 `tools/qa_bread.cjs [round,heart,star,free]` (굽기 전/후 캡처 + 높이·부피 수치).

@@ -2,7 +2,7 @@
 export const introStage = {
   id: 'intro', name: '시작', intro: true,
   view: { look: [0, 0.6, 0.2], pitch: 50, fitW: 5.6, sway: 0.28 },
-  layout: { bowl: true, mix: true },
+  layout: { bowl: true, mix: true, intro: true },
   hint: () => '', meters: () => [], canNext: () => true, nextLabel: '시작',
   resetFields() {},
 };

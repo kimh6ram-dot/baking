@@ -1,5 +1,6 @@
 // 3D 주방 월드: 나무 작업대, 벽, 도마, 유리 믹싱 볼, 반죽, 도구.
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { woodTexture, tileTexture, boardTexture, parchmentTexture } from './textures.js';
 import { DoughMesh } from './doughMesh.js';
 import { MixVisual } from './mixVisual.js';
@@ -35,7 +36,7 @@ export class World {
     table.rotation.x = -Math.PI / 2; table.receiveShadow = true; scene.add(table);
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(44, 12), new THREE.MeshLambertMaterial({ map: tileTexture(), side: THREE.DoubleSide }));
     wall.position.set(0, 6, -9); scene.add(wall);
-    this.addProps(scene);
+    this.addProps(scene); this.makeIntroScene();
 
     // 도마 (+ 굽기용 트레이)
     const bt = boardTexture();
@@ -82,7 +83,8 @@ export class World {
     const ty = this.tray.visible ? BOARD_TOP + 0.1 : BOARD_TOP;
     c.visible = true; c.position.set((x0 + x1) / 2, ty + 0.004, (z0 + z1) / 2); c.scale.set((x1 - x0) * 1.16 + 0.3, (z1 - z0) * 1.16 + 0.3, 1);
   }
-  addProps(scene) {
+  addProps(scene0) {
+    const scene = this.props = new THREE.Group(); scene0.add(scene);
     // 배경 소품: 작고 낮은 채도로 멀리 → 작업대보다 반죽이 먼저 눈에 들어오게
     const canister = (x, z, h, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, h, 20), mat(c)); m.position.set(x, h / 2, z); m.castShadow = true; scene.add(m);
       const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.53, 0.53, 0.1, 20), mat('#9A7B58')); lid.position.set(x, h + 0.05, z); scene.add(lid); };
@@ -116,7 +118,22 @@ export class World {
     const g = new THREE.Group(); g.add(sh, wall, rim, base, streak(-0.95, 0.12, 0.38), streak(-0.7, 0.035, 0.26), streak(0.7, 0.05, 0.24)); return g;
   }
   // 단계별 월드 배치
-  setLayout({ bowl, mix, tray, paper }) { const bm = mix ? this.boardWood : this.boardMap; if (this.board.material.map !== bm) { this.board.material.map = bm; this.board.material.needsUpdate = true; } this.bowlOn = bowl; this.mixMode = mix; this.tray.visible = !!tray; this.board.visible = !tray; this.paper.visible = !!paper && !tray; }
+  // 메인 화면 전용 장면: 볼 안에 갓 구운 통통한 빵과 베이킹 재료(계란·버터) — 무엇을 만드는 게임인지 한눈에
+  makeIntroScene() {
+    const g = new THREE.Group(), prof = [[0, 0.66], [0.26, 0.64], [0.5, 0.55], [0.68, 0.38], [0.76, 0.18], [0.72, 0.04], [0.5, 0], [0, 0]].map(p => new THREE.Vector2(p[0], p[1]));
+    const geo = new THREE.LatheGeometry(prof, 36), pos = geo.attributes.position, col = new Float32Array(pos.count * 3), top = new THREE.Color('#7A3A0C'), side = new THREE.Color('#A8651A'), bot = new THREE.Color('#D9A860');
+    for (let i = 0; i < pos.count; i++) { const y = pos.getY(i), r = Math.hypot(pos.getX(i), pos.getZ(i)), c = y > 0.3 ? top.clone().lerp(side, Math.min(1, (0.66 - y) / 0.3 * 0.9 + r * 0.2)) : side.clone().lerp(bot, 1 - y / 0.3); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
+    const bun = (x, z, s, ry) => { const m = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x3a2a18, shininess: 24 })); m.position.set(x, 0.02, z); m.scale.set(s, s, s); m.rotation.y = ry; m.castShadow = true; g.add(m); };
+    bun(-0.1, 0.15, 1.45, 0.3); bun(1.05, -0.7, 0.95, 1.2);
+    const egg = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshPhongMaterial({ color: '#F1DDBC', specular: 0x555555, shininess: 40 })); egg.scale.set(0.2, 0.27, 0.2); egg.position.set(-1.0, 0.27, -0.75); egg.rotation.z = 0.35; egg.castShadow = true; g.add(egg);
+    const egg2 = egg.clone(); egg2.position.set(-0.75, 0.2, -1.0); egg2.rotation.z = -0.9; egg2.scale.set(0.2, 0.27, 0.2); g.add(egg2);
+    const butter = new THREE.Mesh(new RoundedBoxGeometry(0.5, 0.28, 0.38, 3, 0.05), new THREE.MeshLambertMaterial({ color: '#FBDA5C' })); butter.position.set(-0.85, 0.16, 0.9); butter.rotation.y = 0.5; butter.castShadow = true; g.add(butter);
+    g.visible = false; g.position.y = BOWL_FLOOR + 0.1; this.introGroup = g; this.engine.scene.add(g);
+  }
+  setLayout({ bowl, mix, tray, paper, intro }) { if (this.introGroup) this.introGroup.visible = !!intro;
+    const bm = mix ? this.boardWood : this.boardMap; if (this.board.material.map !== bm) { this.board.material.map = bm; this.board.material.needsUpdate = true; } this.bowlOn = bowl; this.mixMode = mix; if (this.props) this.props.visible = !paper;     // 완성 화면에서는 배경 소품 숨김(빵에 집중)
+     this.tray.visible = !!tray; this.board.visible = !tray; this.paper.visible = !!paper && !tray; }
   setOven(on) { this.ovenOn = on; }
   update(dt, time, d) {
     const k = 1 - Math.exp(-6 * dt);

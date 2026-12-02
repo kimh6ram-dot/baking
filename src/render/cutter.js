@@ -43,7 +43,7 @@ export class CutterFx {
   show(poly, hoverY) {
     this.clearCutter();
     const { geo, cx, cz } = buildCutterGeo(poly);
-    const mat = new THREE.MeshStandardMaterial({ color: '#C9CED8', metalness: 0.45, roughness: 0.4, transparent: true, opacity: 1 });
+    const mat = new THREE.MeshStandardMaterial({ color: '#E6EAF0', metalness: 0.12, roughness: 0.28, emissive: '#3a4048', emissiveIntensity: 0.35, transparent: true, opacity: 1 });
     const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.position.set(cx, hoverY + 0.7, cz);
     this.world.engine.scene.add(mesh);
     this.cutter = { mesh, poly, hoverY, baseY: this.world.constructor.BOARD_TOP ?? 0.12, phase: 'drop', t: 0, done: false, onContact: null, contacted: false, topY: 0.4 };

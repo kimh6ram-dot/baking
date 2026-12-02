@@ -13,7 +13,7 @@ export const PENS = {
   matchaPen: { name: '말차 펜', color: '#8DB85C' },
 };
 export const PEN_R = 0.045;
-export const SPRINKLE_COLORS = ['#F2A1BC', '#FFFFFF', '#F6DC8B', '#9CCCEB', '#A6D8A0', '#C3A9E8'];   // 채도를 낮춘 파스텔
+export const SPRINKLE_COLORS = ['#F2678F', '#FFFFFF', '#FFD23F', '#5CC46A', '#FF9248', '#FFFFFF', '#F2678F', '#FFD23F'];   // 분홍·노랑·초록·흰색 위주의 선명한 컬러 스프링클(회색빛 가루 아님)
 export const MAX_SPRINKLE = 5000, MAX_SUGAR = 12000;
 
 // 경로를 일정 거리(h) 간격으로 재샘플 (끝점 포함)
@@ -68,13 +68,16 @@ function almondGeo() {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), t = Math.min(1, Math.max(0, (x + 0.2) / 1.2));
     p.setXYZ(i, x * 0.17, y * 0.05 * (1 - 0.3 * t), z * 0.1 * (1 - 0.6 * t * t));
   }
-  g.computeVertexNormals(); return g;
+  g.computeVertexNormals();
+  const nrm = g.attributes.normal, col = new Float32Array(p.count * 3), ivory = new THREE.Color('#F7EBCB'), brown = new THREE.Color('#A9713A');   // 슬라이스: 윗/아랫면은 밝은 아이보리, 얇은 테두리는 갈색
+  for (let i = 0; i < p.count; i++) { const k = Math.min(1, Math.max(0, (Math.abs(nrm.getY(i)) - 0.55) / 0.35)), c = brown.clone().lerp(ivory, k); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
 }
 
 const TOPPING = {
   strawberry: { geo: strawberryGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), lift: 0.11, tilt: [1.0, 1.35], scale: [0.8, 1.0] },
   chip: { geo: chipGeo(), mat: new THREE.MeshStandardMaterial({ color: '#3B2316', roughness: 0.4, flatShading: true }), lift: -0.01, tilt: [0, 0.3], scale: [1.1, 1.4] },
-  almond: { geo: almondGeo(), mat: new THREE.MeshStandardMaterial({ color: '#C99B62', roughness: 0.85 }), lift: 0.022, tilt: [0, 0.15], scale: [1.5, 1.8] },
+  almond: { geo: almondGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), lift: 0.022, tilt: [0, 0.15], scale: [1.5, 1.8] },
 };
 export const TOPPING_KEYS = Object.keys(TOPPING);
 export const rand = (a, b) => a + Math.random() * (b - a);

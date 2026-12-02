@@ -14,7 +14,7 @@ export const resultStage = {
   resetFields() {},
   enter(ctx) {
     const d = ctx.state.dough;
-    ctx.engine.setView({ look: [0, 0.3, 0.2], pitch: 36, az: 0.5, fitW: fitViewFor(d.body, 1.0) * 1.05 });
+    ctx.engine.setView({ look: [0, 0.36, 0.05], pitch: 34, az: 0.5, fitW: fitViewFor(d.body, 1.0) * 1.05 / 1.2 });      // 약 20% 확대, 빵이 화면 중앙
     ctx.world.dough.group.rotation.y = 0; rs.down = false;
     ctx.onResult({ title: d.name || defaultName(d) });
   },
