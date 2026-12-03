@@ -39,7 +39,7 @@ const scr = (p, x, y, z) => p.evaluate(([x, y, z]) => { const c = __game.engine.
   await p.mouse.move(wave[0][0], wave[0][1]); await p.mouse.down(); for (let i = 1; i < 28; i++) await p.mouse.move(wave[i][0], wave[i][1], { steps: 2 }); await p.waitForTimeout(120); await shot(p, 'v5_pen_bag'); for (let i = 28; i < 40; i++) await p.mouse.move(wave[i][0], wave[i][1], { steps: 2 }); await p.mouse.up();
   await p.click('[data-tool="white"]'); await p.mouse.move(D.x - 50, D.y + 28); await p.mouse.down(); await p.mouse.move(D.x + 50, D.y + 30, { steps: 8 }); await p.mouse.up();
   await p.click('[data-tool="strawberry"]'); await p.mouse.click(D.x - 30, D.y - 36); await p.click('[data-tool="chip"]'); await p.mouse.click(D.x + 25, D.y - 30); await p.mouse.click(D.x + 55, D.y + 5);
-  await p.click('[data-tool="almond"]'); await p.mouse.click(D.x - 55, D.y + 5); await p.click('[data-tool="sprinkle"]'); await p.mouse.move(D.x - 40, D.y + 50); await p.mouse.down(); await p.mouse.move(D.x + 40, D.y + 50, { steps: 10 }); await p.mouse.up();
+  await p.click('[data-tool="blueberry"]'); await p.mouse.click(D.x - 55, D.y + 5); await p.click('[data-tool="sprinkle"]'); await p.mouse.move(D.x - 40, D.y + 50); await p.mouse.down(); await p.mouse.move(D.x + 40, D.y + 50, { steps: 10 }); await p.mouse.up();
   await p.waitForTimeout(400); await shot(p, 'v5_decorated');
   await p.click('#btn-next'); await p.waitForTimeout(2200); await shot(p, 'v6_result');
   await b.close();

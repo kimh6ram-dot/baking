@@ -1,7 +1,7 @@
 // 재료 투입 3D 연출 (짧고 직관적, 약 2초). 재료마다 물리적 특성이 구분되게 표현한다.
 //  - 밀가루/분말: 종이 봉투가 볼 위로 와서 기울어지고 → 작은 가루 입자가 떨어져 볼 바닥에 수북하게 쌓인다
 //  - 계란: 계란이 볼 위로 와서 → 껍데기가 양쪽으로 갈라지고 → 노른자(둥근)와 흰자(반투명, 넓게 퍼짐)가 떨어진다. 껍데기는 제거
-//  - 우유: 작은 우유팩이 기울어지고 → 작은 물방울 입자가 이어진 곡선으로 흘러 들어가 바닥을 따라 퍼진다
+//  - 우유: 지붕형 우유팩이 기울어지고 → 작은 물방울 입자가 이어진 곡선으로 흘러 들어가 바닥을 따라 퍼진다
 // 막대/원기둥 같은 "긴 줄기" 메시는 쓰지 않는다. 액체·가루는 전부 작은 입자이고, 연출이 끝나면 임시 오브젝트는 즉시 제거(dispose)된다.
 import * as THREE from 'three';
 import { KMASS } from '../sim/matfield.js';
@@ -65,14 +65,63 @@ function buildBag({ body = '#D9C59B', label = '#F4F0E6', stripe = '#B9573A', sca
   g.add(main, gus(-1), gus(1), top, crease, crimp, lab); g.scale.setScalar(scale); g.userData.mouth = new THREE.Vector3(-0.36, 0.76, 0).multiplyScalar(scale);
   return g;
 }
-function buildCarton() {
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.42), lam('#F6F8FA')), band = new THREE.Mesh(new THREE.BoxGeometry(0.505, 0.2, 0.425), lam('#6FA8DC'));
-  band.position.y = -0.1;
-  const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.42, 3, 1), lam('#E9EEF3')); roof.rotation.z = Math.PI / 2; roof.rotation.y = 0; roof.scale.set(0.5, 1, 1); roof.position.y = 0.4; roof.rotation.x = Math.PI / 2;
-  const spout = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 0.1), lam('#6FA8DC')); spout.position.set(0.16, 0.56, 0);
-  g.add(body, band, roof, spout); g.userData.mouth = new THREE.Vector3(0.2, 0.58, 0);
+// ───────── 밀가루 포대 / 우유팩: 글씨 없이 실루엣과 구조만으로 알아보게 ─────────
+const flat = (c, o = {}) => lam(c, { flatShading: true, ...o });
+// 단면(모서리를 깎은 8각형)을 층층이 이어 붙인 로우폴리 입체. rings: [y, 너비, 깊이]
+function loft(rings, color, sideShade = 0.86) {
+  const sec = ([y, w, d]) => { const x = w / 2, z = d / 2, c = Math.min(x, z) * 0.45; return [[-x + c, y, z], [x - c, y, z], [x, y, z - c], [x, y, -z + c], [x - c, y, -z], [-x + c, y, -z], [-x, y, -z + c], [-x, y, z - c]]; };
+  const S = rings.map(sec), pos = [], col = [], base = new THREE.Color(color), side = base.clone().multiplyScalar(sideShade);
+  const tri = (c, ...v) => { for (const p of v) { pos.push(...p); col.push(c.r, c.g, c.b); } };
+  for (let i = 0; i < S.length - 1; i++) for (let k = 0; k < 8; k++) { const a = S[i][k], b = S[i][(k + 1) % 8], c = S[i + 1][(k + 1) % 8], d = S[i + 1][k], cc = k === 2 || k === 6 ? side : base; tri(cc, a, b, c); tri(cc, a, c, d); }
+  for (let k = 1; k < 7; k++) { tri(side, S[0][0], S[0][k + 1], S[0][k]); const T = S[S.length - 1]; tri(base, T[0], T[k], T[k + 1]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  return new THREE.Mesh(g, flat(0xffffff, { vertexColors: true }));
+}
+const poly2d = (pts, color) => new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)))), lam(color, { side: THREE.DoubleSide }));
+// 밀 이삭 그림(글자 대신): 줄기 + 마주난 낟알
+function wheatEar(color) {
+  const g = new THREE.Group(), grain = (x, y, ang, k = 1) => { const m = poly2d([[0, -0.075], [0.036, -0.01], [0, 0.085], [-0.036, -0.01]], color); m.position.set(x, y, 0); m.rotation.z = ang; m.scale.setScalar(k); g.add(m); };
+  g.add(poly2d([[-0.011, -0.24], [0.011, -0.24], [0.011, 0.14], [-0.011, 0.14]], color));
+  for (let i = 0; i < 3; i++) { const y = -0.04 + i * 0.09; grain(-0.05, y, 0.65); grain(0.05, y, -0.65); }
+  grain(0, 0.225, 0, 1.05);
   return g;
+}
+// 크라프트 종이 포대: 아래가 넓고 배가 부른 몸통 + 위쪽을 접어 내린 입구. 기울여 쏟을 때는 입구가 열려 가루가 보인다.
+function buildFlourSack() {
+  const g = new THREE.Group(), KRAFT = '#D6B57C', FOLD = '#C29E64';
+  g.add(loft([[-0.62, 0.9, 0.46], [-0.52, 1.08, 0.66], [-0.2, 1.1, 0.7], [0.12, 1.0, 0.6], [0.36, 0.86, 0.42], [0.5, 0.78, 0.24]], KRAFT));
+  const closed = new THREE.Group(); closed.add(loft([[0.48, 0.78, 0.23], [0.72, 0.9, 0.13]], KRAFT));
+  const roll = loft([[0.69, 0.92, 0.14], [0.79, 0.95, 0.11]], FOLD, 0.8); closed.add(roll);
+  const crease = poly2d([[-0.46, 0.742], [0.46, 0.742], [0.46, 0.724], [-0.46, 0.724]], '#9E7B47'); crease.position.z = 0.078; closed.add(crease);
+  const flap = poly2d([[-0.46, 0.7], [0.46, 0.7], [0.36, 0.55], [-0.36, 0.55]], '#B8925A'); flap.position.z = 0.1; closed.add(flap);
+  for (const sx of [-1, 1]) { const ear = poly2d([[0, 0], [0.13 * sx, 0.01], [0.01 * sx, -0.14]], FOLD); ear.position.set(0.41 * sx, 0.8, 0.07); closed.add(ear); }
+  const open = new THREE.Group(); open.add(loft([[0.48, 0.78, 0.26], [0.7, 0.8, 0.42]], KRAFT)); open.add(loft([[0.66, 0.86, 0.48], [0.73, 0.86, 0.48]], FOLD));
+  const heap = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), flat('#FBF7EC')); heap.scale.set(0.33, 0.13, 0.17); heap.position.y = 0.73; open.add(heap); open.visible = false;
+  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.3, 12), lam('#F6EEDC')); patch.scale.set(0.95, 1.08, 1); patch.position.set(0, -0.14, 0.357);
+  const ear = wheatEar('#C08A2E'); ear.position.set(0, -0.15, 0.362);
+  const belt = loft([[-0.52, 1.092, 0.672], [-0.45, 1.096, 0.682]], '#A9593B');
+  g.add(closed, open, patch, ear, belt);
+  g.userData.mouth = new THREE.Vector3(-0.36, 0.76, 0); g.userData.setOpen = v => { open.visible = v; closed.visible = !v; };
+  return g;
+}
+// 지붕형 우유팩: 앞에서 보면 집 모양(삼각 지붕) + 꼭대기 접합선 + 따르는 쪽 지붕면의 뚜껑. 흰 바탕에 파란 물결과 우유 방울.
+function buildCarton() {
+  const root = new THREE.Group(), g = new THREE.Group(), K = 1.2; root.add(g); g.scale.setScalar(K); const W = 0.5, D = 0.46, Y0 = -0.46, Y1 = 0.3, Y2 = 0.56, BLUE = '#69B1E4';
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, Y1 - Y0, D), flat('#FFFFFF', { emissive: '#4A4C4E' })); body.position.y = (Y0 + Y1) / 2; g.add(body);
+  const prism = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-W / 2, Y1), new THREE.Vector2(W / 2, Y1), new THREE.Vector2(0.025, Y2), new THREE.Vector2(-0.025, Y2)]), { depth: D, bevelEnabled: false }); prism.translate(0, 0, -D / 2);
+  g.add(new THREE.Mesh(prism, [flat('#FFFFFF', { emissive: '#4A4C4E' }), flat(BLUE, { emissive: '#12222E' })]));                                   // 앞/뒤 삼각면은 흰색, 지붕 경사면은 하늘색
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, D), flat('#F2F6FA', { emissive: '#383A3C' })); fin.position.y = Y2 + 0.05; g.add(fin);
+  // 아래쪽 파란 물결 띠 (네 면)
+  const wave = (width) => { const pts = [[-width / 2, Y0], [width / 2, Y0]]; for (let i = 0; i <= 16; i++) { const t = 1 - i / 16; pts.push([-width / 2 + width * t, -0.14 + Math.sin(t * Math.PI * 2) * 0.05]); } return poly2d(pts, BLUE); };
+  for (const [ang, off, width] of [[0, D / 2, W], [Math.PI, D / 2, W], [Math.PI / 2, W / 2, D], [-Math.PI / 2, W / 2, D]]) { const m = wave(width); m.rotation.y = ang; m.position.set(Math.sin(ang) * (off + 0.003), 0, Math.cos(ang) * (off + 0.003)); g.add(m); }
+  // 앞/뒤 우유 방울
+  const drop = []; for (let i = 0; i <= 14; i++) { const t = Math.PI * (1 + i / 14); drop.push([Math.cos(t) * 0.085, Math.sin(t) * 0.085]); } drop.push([0.06, 0.07], [0, 0.17], [-0.06, 0.07]);
+  for (const s of [1, -1]) { const m = poly2d(drop, BLUE); m.position.set(0, 0.04, s * (D / 2 + 0.004)); g.add(m); }
+  // 뚜껑: 따르는 쪽(+x) 지붕면
+  const slope = Math.atan2(W / 2 - 0.025, Y2 - Y1), cap = new THREE.Group(); cap.position.set(0.14, 0.435, 0); cap.rotation.z = -(Math.PI / 2 - slope);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 10), flat('#FFFFFF')); neck.position.y = 0.035; const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 10), flat('#2F7FC4')); lid.position.y = 0.085; cap.add(neck, lid); g.add(cap);
+  root.userData.mouth = new THREE.Vector3(0.22, 0.5, 0).multiplyScalar(K);
+  return root;
 }
 function eggHalf(flip) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam('#E9D6B8', { side: THREE.DoubleSide })); m.scale.set(0.27, flip * 0.36, 0.27); return m; }
 
@@ -248,7 +297,7 @@ export class IngredientFx {
   // o: { key, amount, rate(양/초), pps(입자/초), color, size:[min,var], grav, ttl, progress, yaw, onStart, onProgress, onDone, onUse, onLand, slot }
   equip(kind, o = {}) {
     this.unequip();
-    const obj = kind === 'flour' ? buildBag({ body: '#D9C59B', stripe: '#B9573A' }) : kind === 'milk' ? buildCarton() : kind === 'egg' ? buildEggProp() : buildButterProp();
+    const obj = kind === 'flour' ? buildFlourSack() : kind === 'milk' ? buildCarton() : kind === 'egg' ? buildEggProp() : buildButterProp();
     if (kind === 'butter') obj.rotation.y = o.yaw || 0;
     const rest = new THREE.Vector3(REST.x, this.planeY, REST.z);
     const h = this.held = { kind, o, obj, tgt: rest.clone(), pos: rest.clone(), aimed: false, pressed: false, tilt: 0, prog: o.progress || 0, acc: 0, speed: 0, TH: kind === 'flour' ? 1.9 : -1.75, started: false, time: 0, mouth: obj.userData.mouth ? obj.userData.mouth.clone() : null };
@@ -268,6 +317,7 @@ export class IngredientFx {
     const over = this.heldOver, pour = h.kind === 'flour' || h.kind === 'milk', o = h.o, mv = this.world.mixVisual;
     const want = pour && h.pressed && over && h.prog < 1;
     h.tilt += (h.TH * (want ? 1 : over && pour ? 0.1 : 0) - h.tilt) * (1 - Math.exp(-9 * dt));
+    if (h.obj.userData.setOpen) h.obj.userData.setOpen(Math.abs(h.tilt) > 0.45);      // 기울이면 포대 입구가 열린다
     this.placeHeld(h); if (h.kind === 'milk') this.mouthW.copy(h.obj.localToWorld(h.mouth.clone()));
     if (!pour) { h.obj.rotation.z = Math.sin(h.time * 5) * (over ? 0.06 : 0.02); return; }
     if (want && Math.abs(h.tilt) > Math.abs(h.TH) * 0.72) {

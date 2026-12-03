@@ -3,44 +3,50 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no" />
-<title>CCOJIK PLAY · 빵 만들기</title>
-<meta name="description" content="재료를 섞고 반죽을 빚어 나만의 빵을 구워보세요" />
+<title>CCOJIK PLAY · 케이크 만들기</title>
+<meta name="description" content="재료를 섞고 반죽을 구워 나만의 케이크를 꾸며보세요" />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="CCOJIK PLAY · 케이크 만들기" />
+<meta property="og:description" content="재료를 섞고 반죽을 구워 나만의 케이크를 꾸며보세요" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="CCOJIK PLAY · 케이크 만들기" />
+<meta name="twitter:description" content="재료를 섞고 반죽을 구워 나만의 케이크를 꾸며보세요" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
 </head>
 <body>
   <div id="app" class="in-intro">
+    <!-- 3D 장면: 브라우저 전체를 채운다. 아래 HUD 는 모두 이 위에 떠 있는 독립 요소 -->
+    <main id="view"><canvas id="gl"></canvas></main>
+    <div id="meters"></div>
+    <div id="toast"></div>
+    <div id="bake-pop" aria-hidden="true">노릇하게 구워졌어요!</div>
+
     <header id="top">
-      <button id="btn-prev" class="chip" type="button">← 이전</button>
-      <div id="dots"></div>
-      <span id="step" class="chip"></span>
+      <button id="btn-prev" class="btn sub hud" type="button" aria-label="이전 단계로" title="이전 단계로">←</button>
+      <div id="hud-mid">
+        <div id="hud-center">
+          <div id="head"><h2 id="title"></h2><p id="hint"></p></div>
+        </div>
+        <div id="dots" role="img"></div>
+      </div>
+      <div id="views" role="group" aria-label="시점 전환" hidden></div>
     </header>
-    <div id="head"><h2 id="title"></h2><p id="hint"></p></div>
-    <main id="view">
-      <canvas id="gl"></canvas>
-      <img id="intro-img" src="./main-bread.png" alt="" draggable="false">
-      <div id="meters"></div>
-      <div id="toast"></div>
-      <div id="bake-pop" aria-hidden="true">노릇하게 구워졌어요!</div>
-    </main>
     <footer id="bottom">
       <div id="panel"></div>
-      <nav id="nav">
-        <button id="btn-reset" class="btn sub" type="button">↩ 다시하기</button>
-        <div id="tool-slot"></div>
-        <button id="btn-next" class="btn main" type="button" disabled>다음 →</button>
-      </nav>
+      <div id="nav-left"><button id="btn-reset" class="btn sub hud" type="button">↩ 다시하기</button><div id="tool-slot"></div></div>
+      <div id="nav-right"><button id="btn-next" class="btn main hud" type="button" disabled>다음 →</button></div>
     </footer>
 
     <!-- 메인 화면 -->
     <section id="intro" class="overlay">
-      <div class="title-block"><small>CCOJIK PLAY</small><h1>빵 만들기</h1><p>재료를 섞고, 치대고, 구워서<br>나만의 빵을 만들어요</p></div>
+      <div class="title-block"><small>CCOJIK PLAY</small><h1>오늘은 케이크 만드는날!</h1><p>직접 굽고 마음껏 꾸며요<br>만든 케잌은 맛있게 먹거나, <span style="white-space:nowrap">전시할 수 있어요</span></p></div>
       <button id="btn-start" class="btn main big" type="button">시작하기</button>
     </section>
 
     <!-- 결과 화면 (하단 영역을 대체: 3D 감상 화면은 위에 그대로) -->
     <section id="result" class="hidden">
       <div class="res-card">
-        <input id="res-name" type="text" maxlength="16" autocomplete="off" placeholder="빵 이름을 지어주세요" aria-label="빵 이름" />
+        <input id="res-name" type="text" maxlength="16" autocomplete="off" placeholder="케이크 이름을 지어주세요" aria-label="케이크 이름" />
         <div class="res-btns"><button id="btn-save" class="btn main" type="button">이미지 저장</button><button id="btn-share" class="btn sub" type="button">공유하기</button></div>
         <button id="btn-again" class="btn sub wide" type="button">다시 만들기</button>
       </div>
@@ -49,9 +55,9 @@
     <!-- 이미지 저장 미리보기 -->
     <div id="img-modal" class="modal hidden">
       <div class="modal-box">
-        <img id="img-prev" alt="완성된 빵 이미지" />
+        <img id="img-prev" alt="완성된 케이크 이미지" />
         <p id="img-hint"></p>
-        <div class="res-btns"><a id="img-dl" class="btn main" download="ccojik-bread.png">이미지 저장</a><button id="img-share" class="btn sub" type="button" hidden>공유</button><button id="img-close" class="btn sub" type="button">닫기</button></div>
+        <div class="res-btns"><a id="img-dl" class="btn main" download="ccojik-cake.png">이미지 저장</a><button id="img-share" class="btn sub" type="button" hidden>공유</button><button id="img-close" class="btn sub" type="button">닫기</button></div>
       </div>
     </div>
   </div>

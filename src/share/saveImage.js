@@ -22,11 +22,12 @@ export function composeResultImage(engine, info) {
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   // 브랜드 (작게)
   g.fillStyle = '#9A5A2A'; g.font = `800 34px ${FONT}`; g.save(); if ('letterSpacing' in g) g.letterSpacing = '8px'; g.fillText('CCOJIK PLAY', IMG_W / 2, 150); g.restore();
+  g.fillStyle = '#4A2F18'; g.font = `800 46px ${FONT}`; g.fillText('케이크 만들기', IMG_W / 2, 212);                    // 게임 이름
   // 3D 렌더 (중앙, 둥근 사진 프레임)
   const S = 960, X = (IMG_W - S) / 2, Y = 250, photo = engine.renderSquare(1080);
   g.save(); g.shadowColor = 'rgba(90,40,10,0.35)'; g.shadowBlur = 50; g.shadowOffsetY = 24; roundRect(g, X, Y, S, S, 64); g.fillStyle = '#FFF8EC'; g.fill(); g.restore();
   g.save(); roundRect(g, X + 14, Y + 14, S - 28, S - 28, 52); g.clip(); g.drawImage(photo, X + 14, Y + 14, S - 28, S - 28); g.restore();
-  // 빵 이름 (크게)
+  // 케이크 이름 (크게)
   g.fillStyle = '#4A2F18'; const ns = fitText(g, info.title, 920, 120); g.font = `800 ${ns}px ${FONT}`; g.fillText(info.title, IMG_W / 2, 1530);
   g.fillStyle = 'rgba(120,70,30,0.7)'; g.font = `700 28px ${FONT}`; g.fillText('@ccojik.dh', IMG_W / 2, 1850);
   return c;
@@ -37,11 +38,11 @@ export const canvasToBlob = c => new Promise((res, rej) => c.toBlob(b => (b ? re
 // 이미지 생성 → { blob, url, file }
 export async function buildResultFile(engine, info) {
   const canvas = composeResultImage(engine, info), blob = await canvasToBlob(canvas);
-  return { blob, url: URL.createObjectURL(blob), file: new File([blob], 'ccojik-bread.png', { type: 'image/png' }) };
+  return { blob, url: URL.createObjectURL(blob), file: new File([blob], 'ccojik-cake.png', { type: 'image/png' }) };
 }
 // 파일 공유 지원 여부 (Web Share Level 2)
 export function canShareFile(file) { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] })); } catch (_) { return false; } }
 export async function shareFile(file, info) {
-  try { await navigator.share({ files: [file], title: info.title, text: `${info.title} 🍞 #CCOJIKPLAY` }); return 'shared'; }
+  try { await navigator.share({ files: [file], title: info.title, text: `${info.title} 🎂 #CCOJIKPLAY` }); return 'shared'; }
   catch (e) { return e && e.name === 'AbortError' ? 'cancel' : 'fail'; }
 }

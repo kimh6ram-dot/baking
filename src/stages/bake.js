@@ -10,7 +10,7 @@ const bk = { started: false, sec: 10, delay: 0, popped: false };
 export const bakeStage = {
   id: 'bake', name: '굽기',
   view: { look: [0, 0.45, 0.2], pitch: 50, fitW: 5.6 },
-  title: '노릇하게 구워주세요.',
+  title: '노릇하게 구워주세요',
   layout: { bowl: false, mix: false, tray: true },
   hint: ctx => {
     const d = ctx.state.dough;

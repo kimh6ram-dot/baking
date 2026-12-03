@@ -7,6 +7,7 @@ import { recalc } from './state/dough.js';
 import { UI } from './ui/ui.js';
 import { bindPointer } from './input/pointer.js';
 import { STAGES, CRAFT_COUNT } from './stages/index.js';
+import { buildShowcaseBody } from './showcase.js';
 import { buildResultFile, canShareFile, shareFile, isInAppBrowser } from './share/saveImage.js';
 
 class Game {
@@ -17,7 +18,7 @@ class Game {
     this.world = new World(this.engine);
     this.result = null;
     this.ctx = { state: this.state, engine: this.engine, world: this.world, ui: this.ui, game: this, onResult: r => this.showResult(r) };
-    this.ui.buildDots(CRAFT_COUNT);
+    this.ui.buildDots(CRAFT_COUNT); this.engine.insetsFn = () => (this.stage.intro ? this.ui.introInsets() : this.ui.insets());
     this.bindUI();
     bindPointer(this.engine.canvas, () => {
       const st = STAGES[this.state.stageIndex].pointer || {};
@@ -40,7 +41,7 @@ class Game {
     $('btn-save').addEventListener('click', () => this.onSave());
     $('btn-share').addEventListener('click', () => this.onShare());
     $('btn-again').addEventListener('click', () => this.restart());
-    $('res-name').addEventListener('input', e => { this.state.dough.name = e.target.value; });          // 빵 이름 직접 입력
+    $('res-name').addEventListener('input', e => { this.state.dough.name = e.target.value; });          // 케이크 이름 직접 입력
     $('img-close').addEventListener('click', () => this.closeImageModal());
     $('img-modal').addEventListener('click', e => { if (e.target.id === 'img-modal') this.closeImageModal(); });
     $('img-share').addEventListener('click', async () => { if (this.imgFile && (await shareFile(this.imgFile.file, { title: this.getName() })) === 'shared') this.closeImageModal(); });
@@ -53,7 +54,7 @@ class Game {
     const cur = this.state.stageIndex, ctx = this.ctx;
     if (this.entered && STAGES[cur].exit) STAGES[cur].exit(ctx);
     if (i < cur) for (let j = STAGES.length - 1; j > i; j--) STAGES[j].resetFields && STAGES[j].resetFields(ctx);   // 뒤에서부터 되돌려야 가장 이른 스냅샷이 마지막에 복원된다
-    if (i === 0 && this.entered) { this.restartData(); }
+    if ((i === 0 && this.entered) || (cur === 0 && i > 0 && this.entered)) { this.restartData(); }       // 메인 화면의 대표 케이크 데이터는 시작/다시 만들기 때 지운다
     this.ctx.forward = i > cur;
     this.state.setStage(i); this.entered = true;
     this.enterStage(instant);
@@ -63,7 +64,7 @@ class Game {
     ui.showIntro(!!s.intro); ui.showResult(false); this.closeImageModal();
     if (!s.keepView) this.engine.resetOrbit();                       // 확대/회전은 꾸미기→결과에서만 유지
     this.engine.zoomEnabled = !!s.zoom;
-    ui.setPanel(null); ui.setToolButton(null);
+    ui.setPanel(null); ui.setToolButton(null); ui.setViews(null);
     ui.cache.meters = null;
     this.world.setLayout(s.layout);
     this.engine.setView(s.view, instant);
@@ -104,7 +105,7 @@ class Game {
     const $ = id => document.getElementById(id); this.closeImageModal(); this.imgFile = f;
     $('img-prev').src = f.url; $('img-dl').href = f.url;
     $('img-share').hidden = !canShareFile(f.file);
-    $('img-hint').textContent = isInAppBrowser() ? '이미지를 길게 눌러 저장하세요. 저장이 안 되면 오른쪽 위 ⋯ 메뉴에서 “기본 브라우저로 열기”를 눌러주세요.' : '“이미지 저장”을 누르거나, 이미지를 길게 눌러 저장하세요.';
+    $('img-hint').textContent = isInAppBrowser() ? '이미지를 길게 눌러 저장하세요, 저장이 안 되면 오른쪽 위 ⋯ 메뉴에서 “기본 브라우저로 열기”를 눌러주세요' : '“이미지 저장”을 누르거나, 이미지를 길게 눌러 저장하세요';
     $('img-modal').classList.remove('hidden');
   }
   closeImageModal() {
@@ -124,3 +125,4 @@ class Game {
 }
 
 window.__game = new Game();   // QA/디버그용
+window.__showcase = { buildShowcaseBody };

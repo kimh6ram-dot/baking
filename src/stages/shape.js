@@ -46,8 +46,8 @@ export const shapeStage = {
   id: 'shape', name: '모양 만들기',
   view: { look: [0, 0.1, 0.2], pitch: 62, fitW: 6.2 },
   layout: { bowl: false, mix: false },
-  title: '원하는 모양을 만들어보세요.',
-  hint: () => st.pending ? '틀을 눌러서 찍어요' : (st.free && !st.applied) ? '원하는 모양을 그려주세요.' : (st.applied ? '마음에 들면 다음으로 가요' : '모양을 골라요'),
+  title: '원하는 모양을 만들어보세요',
+  hint: () => st.pending ? '틀을 눌러서 찍어요' : (st.free && !st.applied) ? '원하는 모양을 그려주세요' : (st.applied ? '마음에 들면 다음으로 가요' : '모양을 골라요'),
   meters: () => [],
   canNext: () => !st.pending && !(st.free && !st.applied), nextLabel: '굽기 →',
   resetFields: ctx => { const d = ctx.state.dough; if (d.body) d.body.restore('shape', d); d.shape = 'none'; d.shapeOutline = null; ctx.world.path.clear(); ctx.world.cutterFx.clear(); st.pending = false; },
@@ -116,12 +116,12 @@ export const shapeStage = {
   finish(ctx) {
     const raw = st.raw; st.drawing = false;
     const fail = msg => { ctx.world.path.clear(); st.raw = []; ctx.ui.toast(msg); };
-    if (raw.length < 10) return fail('원하는 모양을 그려주세요.');
+    if (raw.length < 10) return fail('원하는 모양을 그려주세요');
     const a = raw[0], b = raw[raw.length - 1];
     if (Math.hypot(a.x - b.x, a.z - b.z) > CLOSE_DIST) return fail('시작점까지 이어서 그려주세요');
     let poly = smoothPoly(resample(raw.map(p => [p.x, p.z]), 0.06), 3, 0.5);
-    if (selfIntersects(poly, 4)) return fail('선이 겹쳤어요. 다시 그려주세요');
-    if (Math.abs(polyArea(poly)) < MIN_AREA) return fail('너무 작아요. 다시 그려주세요');
+    if (selfIntersects(poly, 4)) return fail('선이 겹쳤어요, 다시 그려주세요');
+    if (Math.abs(polyArea(poly)) < MIN_AREA) return fail('너무 작아요, 다시 그려주세요');
     const d = ctx.state.dough;
     poly = fitFree(d.body, poly);
     this.cut(ctx, poly, 'free');

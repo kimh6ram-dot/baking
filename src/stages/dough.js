@@ -29,7 +29,7 @@ export const doughStage = {
   id: 'dough', name: '반죽하기',
   view: { look: [0, 0.15, 0.2], pitch: 58, fitW: 3.6 },
   layout: { bowl: false, mix: false },
-  title: '반죽을 치대세요.',
+  title: '반죽을 치대세요',
   hint: () => (T.tool === 'hand' ? '꾹 누르거나 잡고 끌어요' : '밀대를 위아래로 밀어요'),
   meters: ctx => (T.tool === 'roll' ? [{ label: '반죽 두께', text: `${F(ctx).thicknessCm().toFixed(1)}cm` }] : []),
   canNext: ctx => { const d = ctx.state.dough; return d.knead >= 0.4 || (d.rollCm ?? 9) <= 2.4; },     // 조금이라도 반죽했으면 다음으로
@@ -61,7 +61,8 @@ export const doughStage = {
     if (T.tool === 'hand' && kn.down && kn.pos) {                    // 잡은 채 멈춰 있으면 손가락이 반죽을 누른다
       kn.still += dt; if (kn.still > 0.12) { f.press(kn.pos.x, kn.pos.z, 0.3, 1.2 + 1.2 * d.params.softness, dt); d.knead = clamp(d.knead + dt * 0.02); }
     }
-    if (d.knead > 0.02) f.smoothDough(0.012 * d.knead * Math.min(1, dt * 20));       // 치댈수록 표면이 매끈하고 고르게 (외곽선은 유지)
+    if (!(T.tool === 'hand' && kn.down) && !rs.prev) f.coalesce(dt, 0.3 + 0.7 * clamp(d.knead));     // 조작 중이 아닐 때만 점탄성으로 서서히 뭉친다(밀대로 편 뒤에는 비활성)
+    if (d.knead > 0.02 && !f.rolled) f.smoothDough(0.012 * d.knead * Math.min(1, dt * 20));       // 치댈수록 표면이 매끈하고 고르게 (외곽선은 유지)
   },
 
   pointer: {

@@ -64,7 +64,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
   console.log('=== 맛 선택 → 주걱 ===');
   s = await S(); console.log(' ', s.title, '|', s.hint); ok(s.title.includes('맛') && !s.spatula, '4재료 후 맛 선택, 주걱은 아직 비활성');
   await shot(p, `h_${MODE}_flavor`); await p.click(`[data-flavor="${FLAVOR}"]`); await p.waitForFunction(() => !__game.world.fx.busy, null, { timeout: 12000 }); await p.waitForTimeout(600);
-  s = await S(); console.log(' ', s.title, '|', s.hint); ok(s.spatula && s.title.includes('섞어'), '주걱 활성 + "재료를 섞어주세요."');
+  s = await S(); console.log(' ', s.title, '|', s.hint); ok(s.spatula && s.title.includes('섞어'), '주걱 활성 + "주걱으로 섞어주세요"');
   const cv = await (await p.$('#gl')).boundingBox(), cx = cv.x + cv.width / 2, cy = cv.y + cv.height * 0.58;
   const circle = async (r, turns) => { await down({ x: cx + r, y: cy }); for (let i = 1; i <= 36 * turns; i++) { const a = i / 36 * Math.PI * 2; await move({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7 }); } await up(); };
   for (let k = 0; k < 30 && !(await p.evaluate(() => __game.state.dough.mixed)); k++) { await circle(80, 1); if (k === 1) await shot(p, `h_${MODE}_stir`); }
@@ -72,7 +72,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
   await p.waitForTimeout(1200); s = await S(); ok(s.next, '섞기 완료 → 다음 활성'); await shot(p, `h_${MODE}_mixed`);
   const before = await p.evaluate(() => ({ flavor: __game.state.dough.flavor, solids: __game.state.dough.solids.length, total: __game.state.dough.params.total }));
   await p.click('#btn-next'); await p.waitForTimeout(1200);
-  const after = await p.evaluate(() => ({ step: document.getElementById('step').textContent, verts: Math.round(__game.world.mixVisual.field.Dg.reduce((a, b) => a + b, 0)), flavor: __game.state.dough.flavor, solids: __game.state.dough.solids.length }));
+  const after = await p.evaluate(() => ({ step: __game.stage.name, verts: Math.round(__game.world.mixVisual.field.Dg.reduce((a, b) => a + b, 0)), flavor: __game.state.dough.flavor, solids: __game.state.dough.solids.length }));
   console.log(' ', JSON.stringify(before), '→', JSON.stringify(after)); ok(after.verts > 300 && after.flavor === before.flavor && after.solids === before.solids, '반죽 단계로 데이터 전달');
   console.log(errs.length ? '페이지 오류: ' + errs.length : '페이지 오류 없음', '| 실패 항목:', fails); await b.close(); process.exit(fails ? 1 : 0);
 })();

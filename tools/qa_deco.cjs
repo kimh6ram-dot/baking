@@ -63,7 +63,7 @@ const URL = process.env.QA_URL || 'http://localhost:5173/';
   console.log('=== 토핑 반복 배치 ===');
   const top = await p.evaluate(() => {
     const d = __game.state.dough, L = __game.world.decor, before = d.decor.length; let attempts = 0; const rng = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-    for (const t of ['strawberry', 'chip', 'almond']) { H.tool(t); for (let i = 0; i < 20; i++) { const a = rng() * 6.283, r = rng() * (H.R + 1.2); const s = H.proj(H.cx + Math.cos(a) * r, 0.3, H.cz + Math.sin(a) * r); H.tap(s.x, s.y); attempts++; } }
+    for (const t of ['strawberry', 'chip', 'blueberry']) { H.tool(t); for (let i = 0; i < 20; i++) { const a = rng() * 6.283, r = rng() * (H.R + 1.2); const s = H.proj(H.cx + Math.cos(a) * r, 0.3, H.cz + Math.sin(a) * r); H.tap(s.x, s.y); attempts++; } }
     const items = d.decor.slice(before).filter(e => e.kind === 'item');
     let sideOrOut = 0, minNy = 9, floating = 0, maxR = 0;
     for (const e of items) { const s = L.surface(e.bind); minNy = Math.min(minNy, s.n.y); if (s.n.y < 0.3) sideOrOut++; maxR = Math.max(maxR, Math.hypot(s.p.x - H.cx, s.p.z - H.cz)); }

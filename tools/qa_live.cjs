@@ -27,7 +27,7 @@ const URL = process.argv[2] || 'https://kimh6ram-dot.github.io/baking/';
   await p.click('[data-tool="choco"]'); const c = await p.evaluate(() => { const cm = __game.engine.camera, v = cm.position.clone().set(0, 0.2, 0).project(cm), r = __game.engine.canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; });
   await p.mouse.move(c.x - 30, c.y); await p.mouse.down(); await p.mouse.move(c.x + 30, c.y + 8, { steps: 8 }); await p.mouse.up(); await next();   // 5 꾸미기
   await p.waitForTimeout(800); await p.fill('#res-name', '말차 하트 빵'); await p.click('#btn-save'); await p.waitForSelector('#img-modal:not(.hidden)', { timeout: 20000 });
-  console.log('step:', await p.evaluate(() => document.getElementById('step').textContent), '| 저장 이미지:', await p.evaluate(async () => { const e = document.getElementById('img-prev'); await e.decode(); return e.naturalWidth + 'x' + e.naturalHeight; }));
+  console.log('step:', await p.evaluate(() => __game.stage.name), '| 저장 이미지:', await p.evaluate(async () => { const e = document.getElementById('img-prev'); await e.decode(); return e.naturalWidth + 'x' + e.naturalHeight; }));
   await p.screenshot({ path: path.join(ROOT, 'screenshot', 'live_result.png') });
   console.log('page errors:', errs, '| failed requests:', failed.filter(u => !/pretendard|jsdelivr/.test(u)));
   await b.close();

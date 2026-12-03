@@ -1,60 +1,75 @@
-/* CCOJIK PLAY · 빵 만들기 — 꼬직 주차게임(260917_parking/src/styles/main.css)과 같은 UI 시스템
- * 흰 배경 · 검정 텍스트 · 1px 검정 테두리 · 모서리 2px · 그림자 없음 · 검정 CTA(48px) / 흰 보조 버튼 · 제목 22px/800 · 보조 14px #777
- * 3D 플레이 영역은 1px 검정 프레임 안에 크게 둔다(주차게임의 slot-visual / stage와 같은 문법). */
+/* CCOJIK PLAY · 케이크 만들기 — 전체 화면 HUD 레이아웃
+ * 3D 캔버스가 브라우저 전체를 채우고, 모든 텍스트·버튼은 그 위에 독립적으로 떠 있다(흰 헤더/푸터/외곽 프레임 없음).
+ * 버튼 문법은 꼬직 주차게임(260917_parking)과 같다: 흰 배경 · 검정 텍스트 · 1px 검정 테두리 · 모서리 2px · 그림자 없음 · 선택=검정 반전 · 다음=검정 CTA. */
 :root {
   --bg: #FFFFFF; --text: #000000; --muted: #777777; --border: #000000; --soft-border: #DDDDDD; --disabled: #E5E5E5;
-  --app-max-width: 430px; --content-width: 320px; --button-height: 48px; --button-height-secondary: 44px;
-  --safe-b: env(safe-area-inset-bottom, 0px);
+  --content-width: 320px; --button-height: 48px;
+  /* 공통 여백 토큰: 값은 여기(와 아래 반응형)에서만 바꾼다. safe area 가 더 크면 그만큼 더 띄운다 */
+  --edge-top: 28px; --edge-bottom: 32px; --edge-x: 28px;
+  --gap: 8px; --gap-btn: 12px; --gap-group: 16px;
+  --dock: 440px;                                   /* 하단 버튼 묶음의 최대 폭(두 줄의 좌우 기준선) */
+  --pt: max(var(--edge-top), calc(env(safe-area-inset-top, 0px) + 8px)); --pb: max(var(--edge-bottom), calc(env(safe-area-inset-bottom, 0px) + 12px));
+  --pl: max(var(--edge-x), calc(env(safe-area-inset-left, 0px) + 8px)); --pr: max(var(--edge-x), calc(env(safe-area-inset-right, 0px) + 8px));
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
-html, body { touch-action: none; height: 100%; overflow: hidden; background: #FFFFFF; overscroll-behavior: none; }
+html, body { touch-action: none; height: 100%; overflow: hidden; background: #C98F57; overscroll-behavior: none; }
 body { font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif; color: var(--text); }
 button { font: inherit; color: inherit; cursor: pointer; font-family: inherit; }
 
-#app { position: fixed; inset: 0; margin: 0 auto; max-width: var(--app-max-width); display: flex; flex-direction: column; background: var(--bg); }
-@media (min-width: 431px) { #app { box-shadow: 0 0 0 1px var(--soft-border); } }
+#app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden; background: #C98F57; }
 
-/* ── 상단: 이전 · 단계 표시 · 단계명 ── */
-#top { display: flex; align-items: center; gap: 10px; padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 8px; }
-#top .chip { background: none; border: 0; padding: 0; font-size: 14px; font-weight: 700; color: var(--muted); white-space: nowrap; }
-#btn-prev { color: var(--text); font-weight: 700; min-width: 48px; text-align: left; }
-#dots { flex: 1; display: flex; gap: 4px; justify-content: center; }
-#dots i { width: 22px; height: 3px; background: var(--soft-border); }
-#dots i.done { background: #999; } #dots i.cur { background: var(--text); }
-#step { min-width: 48px; text-align: right; }
-
-/* ── 메인 문구 / 보조 문구 (주차게임 slot-title · hint 위계) ── */
-#head { padding: 6px 20px 12px; text-align: center; min-height: 66px; }
-#title { font-size: 22px; line-height: 1.3; font-weight: 800; letter-spacing: -0.01em; color: var(--text); word-break: keep-all; }
-#hint { display: block; margin-top: 3px; min-height: 1.3em; font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.3; word-break: keep-all; }
-
-/* ── 3D 플레이 영역: 1px 검정 프레임 ── */
-#view { position: relative; flex: 1; min-height: 0; margin: 0 12px; border: 1px solid var(--border); background: #E8D5B0; overflow: hidden; }
+/* ── 3D 캔버스: 전체 화면 ── */
+#view { position: absolute; inset: 0; z-index: 0; background: #C98F57; }
 #view, #gl { touch-action: none; }
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-#meters { position: absolute; left: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
-.meter { min-width: 128px; background: #FFFFFF; border: 1px solid var(--border); padding: 5px 9px; font-size: 12px; font-weight: 700; }
-.meter .m-top { display: flex; justify-content: space-between; gap: 10px; } .meter b { font-weight: 800; }
-.bar { height: 4px; margin-top: 4px; background: var(--soft-border); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--text); transition: width .12s; }
-#toast { position: absolute; left: 50%; top: 12px; transform: translate(-50%, -8px); background: #000; color: #fff; padding: 10px 16px; border-radius: 2px; font-size: 14px; font-weight: 600; opacity: 0; transition: .2s; pointer-events: none; white-space: nowrap; z-index: 6; }
-#toast.show { opacity: 1; transform: translate(-50%, 0); }
-/* 굽기 완료 알림: 3D 플레이 영역(#view)의 정중앙. 터치/마우스를 막지 않는다 */
-#bake-pop { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0.6); background: #000; color: #fff; padding: 22px 34px; border-radius: 2px; font-size: clamp(22px, 6.6vw, 30px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; white-space: nowrap; text-align: center; opacity: 0; pointer-events: none; z-index: 6; }
-#bake-pop.show { animation: bakepop 1.8s cubic-bezier(.2,.8,.2,1) forwards; }
-@keyframes bakepop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } 10% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } 18% { transform: translate(-50%, -50%) scale(1); } 82% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.96); } }
 
-/* ── 하단: 선택 버튼 줄 + 내비 ── */
-#bottom { padding: 12px 12px calc(14px + var(--safe-b)); background: var(--bg); }
+/* ── HUD 공통: 컨테이너는 포인터를 통과시키고, 버튼/칩만 받는다 ── */
+#top, #bottom { position: absolute; left: 0; right: 0; z-index: 3; pointer-events: none; }
+#top button, #bottom button, #bottom a { pointer-events: auto; }
+.hud-chip, #hud-center { background: #fff; border: 1px solid var(--border); border-radius: 2px; }
+
+/* ── 상단: 좌 이전(아이콘) · 중앙 안내 박스 + 진행 점. 오른쪽은 같은 폭을 비워 박스를 화면 중앙에 둔다 ── */
+#top { top: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: start; column-gap: var(--gap-btn); padding: var(--pt) var(--pr) 0 var(--pl); }
+#btn-prev { grid-column: 1; grid-row: 1; width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 20px; line-height: 1; }
+#hud-mid { grid-column: 2; grid-row: 1; justify-self: center; max-width: min(480px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+#hud-center { max-width: 100%; padding: 13px 18px 14px; text-align: center; }
+#dots { display: flex; gap: 11px; align-items: center; justify-content: center; height: 9px; }
+#dots[hidden] { display: none; }
+#dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.45); }
+#dots i.done { background: #fff; }
+#dots i.cur { width: 9px; height: 9px; background: #fff; border: 1px solid #000; }
+#title { font-size: 18px; line-height: 1.35; font-weight: 800; letter-spacing: -0.01em; color: var(--text); word-break: keep-all; }
+#hint { display: block; margin-top: 7px; min-height: 1.3em; font-size: 13px; font-weight: 600; color: var(--muted); line-height: 1.35; word-break: keep-all; }
+#hint:empty { display: none; }
+
+/* 시점 전환(꾸미기 전용): 상단 HUD 바로 아래 오른쪽에 세로로 */
+#views { position: absolute; right: var(--pr); top: calc(100% + var(--gap-btn)); display: flex; flex-direction: column; gap: var(--gap); }
+#views[hidden] { display: none; }
+.btn.view { width: 48px; height: 44px; min-height: 44px; padding: 0; font-size: 13px; font-weight: 700; touch-action: manipulation; }
+.btn.tool.view.on, .btn.tool.view.on:active { background: #000; color: #fff; }
+
+/* ── 하단: 화면 중앙의 투명한 묶음 하나. 1줄 = 재료/도구, 2줄 = 다시하기(32%) · 다음(68%). 두 줄의 좌우 폭이 같다 ── */
+#bottom { bottom: var(--pb); left: 50%; right: auto; transform: translateX(-50%); width: min(var(--dock), calc(100% - var(--pl) - var(--pr))); display: grid; grid-template-columns: minmax(96px, 32fr) minmax(0, 68fr); grid-template-areas: "panel panel" "left right"; gap: var(--gap-btn) var(--gap); align-items: stretch; }
+#panel { grid-area: panel; min-width: 0; }
 #panel:empty { display: none; }
-.ing-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
-.ing-grid.tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ing-grid.deco { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+#panel .ing-grid + .ing-grid { margin-top: var(--gap); }
+#nav-left { grid-area: left; display: flex; gap: var(--gap); min-width: 0; }
+#nav-left > .btn { flex: 1 1 0; min-width: 0; }
+#nav-right { grid-area: right; display: flex; min-width: 0; }
+#tool-slot { display: flex; gap: var(--gap); flex: 1 1 0; min-width: 0; } #tool-slot:empty { display: none; }
+#tool-slot .btn { flex: 1 1 0; min-width: 0; width: auto; height: 48px; padding: 0 4px; }
+#btn-reset, #btn-next { height: 48px; min-height: 48px; }
+#btn-reset { padding: 0 4px; font-size: 14px; }
+#btn-next { flex: 1; min-width: 0; font-size: 17px; }
+
+.ing-grid { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--gap); width: 100%; }
+.ing-grid.deco { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ing { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 64px; padding: 6px 2px; background: #fff; color: var(--text); border: 1px solid var(--border); border-radius: 2px; font-size: 13px; font-weight: 700; touch-action: manipulation; }
 .ing .ic { font-size: 24px; line-height: 1; } .ing .nm { white-space: nowrap; }
 .ing svg { display: block; }
-.ing.big { min-height: 64px; } .ing-grid.deco .ing { min-height: 54px; font-size: 12px; } .ing-grid.deco .ic { font-size: 20px; }
+.ing { height: 64px; } .ing-grid.deco .ing { height: 56px; min-height: 56px; font-size: 12px; } .ing-grid.deco .ic { font-size: 20px; line-height: 20px; } .ing-grid.deco .sw { width: 20px; height: 20px; }
 .ing:active:not(:disabled) { background: #000; color: #fff; }
-.ing.has, .ing.sel { background: #000; color: #fff; }                       /* 선택/장착 중 = 검정 반전 (주차게임 selected) */
+.ing.has, .ing.sel { background: #000; color: #fff; }                       /* 선택/장착 중 = 검정 반전 */
 .ing.has .sw, .ing.sel .sw { border-color: #fff; }
 .ing.rec:not(.sel) { box-shadow: 0 0 0 1px var(--border); }                 /* 지금 넣을 추천 재료 = 테두리 2px */
 .ing.done { border-color: var(--soft-border); color: #AAA; background: #fff; }
@@ -63,45 +78,46 @@ button { font: inherit; color: inherit; cursor: pointer; font-family: inherit; }
 .ing.done:disabled { cursor: default; }
 .sw { display: block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border); }
 .sw.chip { border-radius: 40% 40% 55% 55%; }
-.deco-edit { display: grid; grid-template-columns: 1.5fr 1.3fr 0.6fr 0.6fr; gap: 6px; margin-bottom: 8px; }
 
-#nav { display: flex; gap: 8px; align-items: stretch; }
-#tool-slot { display: flex; gap: 8px; } #tool-slot:empty { display: none; }
-
-/* 버튼: 기본 = 검정 CTA, .sub/.tool = 흰 보조 (주차게임 .cta / .btn-secondary) */
+/* 버튼: 기본 = 검정 CTA, .sub/.tool = 흰 보조 */
 .btn { height: var(--button-height); min-height: var(--button-height); padding: 0 16px; background: #000; color: #fff; border: 1px solid #000; border-radius: 2px; font-size: 16px; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .btn:active:not(:disabled) { background: #fff; color: #000; }
 .btn.sub, .btn.tool { background: #fff; color: #000; border: 1px solid #000; font-size: 15px; font-weight: 600; padding: 0 14px; }
 .btn.sub:active:not(:disabled), .btn.tool:active:not(:disabled) { background: #000; color: #fff; }
 .btn.tool.on { background: #000; color: #fff; }
-.btn.tool.icon { padding: 0; width: 48px; font-size: 18px; line-height: 1; } .btn.tool.icon:disabled { opacity: .35; }
+.btn.tool.icon { padding: 0; width: 44px; height: 44px; min-height: 44px; font-size: 18px; line-height: 1; } .btn.tool.icon:disabled { opacity: .35; }
 .btn:disabled { background: var(--disabled); border-color: var(--disabled); color: #999; cursor: default; }
 .btn.sub:disabled, .btn.tool:disabled { background: #fff; border-color: var(--soft-border); color: #BBB; }
-#btn-next { flex: 1; }
 .btn.mini { height: 40px; min-height: 40px; padding: 0 4px; font-size: 13px; }
 .btn.wide { width: 100%; }
 a.btn { display: inline-flex; }
 
-/* ── 인트로: 프리뷰 프레임 → 제목 → CTA (주차게임 INTRO와 같은 세로 리듬) ── */
-.overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; pointer-events: none; }
+/* ── 보조 HUD: 미터(왼쪽) · 토스트 · 중앙 알림 ── */
+#meters { position: absolute; left: var(--pl); top: calc(var(--pt) + 140px); z-index: 3; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.meter { min-width: 128px; background: #FFFFFF; border: 1px solid var(--border); padding: 5px 9px; font-size: 12px; font-weight: 700; }
+.meter .m-top { display: flex; justify-content: space-between; gap: 10px; } .meter b { font-weight: 800; }
+.bar { height: 4px; margin-top: 4px; background: var(--soft-border); overflow: hidden; } .bar i { display: block; height: 100%; background: var(--text); transition: width .12s; }
+#toast { position: absolute; left: 50%; bottom: calc(var(--pb) + 200px); transform: translate(-50%, 8px); background: #000; color: #fff; padding: 10px 16px; border-radius: 2px; font-size: 14px; font-weight: 600; opacity: 0; transition: .2s; pointer-events: none; white-space: nowrap; z-index: 8; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#bake-pop { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(0.6); background: #000; color: #fff; padding: 22px 34px; border-radius: 2px; font-size: clamp(22px, 6.6vw, 34px); font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; white-space: nowrap; text-align: center; opacity: 0; pointer-events: none; z-index: 8; }
+#bake-pop.show { animation: bakepop 1.8s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes bakepop { 0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } 10% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } 18% { transform: translate(-50%, -50%) scale(1); } 82% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) scale(0.96); } }
+
+/* ── 메인 화면: 3D 장면 위에 제목 + 시작 버튼 ── */
+.overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; padding: calc(var(--pt) + 10px) var(--pr) calc(var(--pb) + 14px) var(--pl); }
 .overlay.hidden { display: none; }
 .overlay > * { pointer-events: auto; }
-#app.in-intro #top, #app.in-intro #head, #app.in-intro #bottom { display: none; }
-#app.in-intro #view { position: absolute; z-index: 0; margin: 0; left: 50%; top: calc(14vh); width: min(320px, calc(100% - 40px)); height: 220px; transform: translateX(-50%); flex: none; }
-#intro { justify-content: flex-start; align-items: center; padding: calc(14vh + 220px + 22px) 20px calc(28px + var(--safe-b)); gap: 28px; background: #fff; z-index: -1; }
-#app.in-intro #intro { z-index: 1; background: transparent; }
-.title-block { text-align: center; pointer-events: none; }
+#app.in-intro #top, #app.in-intro #bottom, #app.in-intro #meters { display: none; }
+#intro { padding-top: var(--pt); }                    /* 메인 카피 박스 윗선 = 다음 화면 설명 박스(#hud-center) 윗선 */
+.title-block { text-align: center; pointer-events: none; background: #fff; border: 1px solid var(--border); border-radius: 2px; padding: 18px 24px 18px; max-width: 100%; word-break: keep-all; }
 .title-block small { display: none; }
-.title-block h1 { font-size: 28px; line-height: 1.3; font-weight: 800; color: var(--text); }
-.title-block p { margin-top: 6px; font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.5; }
-.btn.big { width: 100%; max-width: var(--content-width); font-size: 16px; padding: 0; }
-#app.in-intro { background: #fff; }
-/* 메인 화면 대표 이미지: assets 의 빵 이미지를 프레임 안에 꽉 채워 표시 (제작 단계에서는 숨김) */
-#intro-img { display: none; }
-#app.in-intro #intro-img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 47%; z-index: 2; pointer-events: none; user-select: none; }
+.title-block h1 { font-size: clamp(22px, 6.6vw, 30px); line-height: 1.25; font-weight: 800; color: var(--text); }
+.title-block p { margin-top: 14px; font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.5; }
+#intro { padding-bottom: calc(var(--pb) + 20px); }
+.btn.big { width: 100%; max-width: var(--content-width); font-size: 17px; padding: 0; height: 54px; }
 
-/* ── 결과 화면 (하단 영역 대체) ── */
-#result { display: block; padding: 12px 12px calc(14px + var(--safe-b)); background: var(--bg); }
+/* ── 결과 화면: 케이크를 가리지 않게 하단 중앙에 떠 있는 최소 UI ── */
+#result { position: absolute; left: 50%; bottom: var(--pb); transform: translateX(-50%); z-index: 4; width: min(var(--dock), calc(100% - var(--pl) - var(--pr))); }
 #result.hidden { display: none; }
 #app.in-result #bottom { display: none; }
 .res-card { display: flex; flex-direction: column; gap: 8px; }
@@ -118,48 +134,14 @@ a.btn { display: inline-flex; }
 .modal-box img { display: block; max-width: 100%; max-height: 60vh; max-height: 60dvh; object-fit: contain; align-self: center; user-select: auto; -webkit-user-select: auto; -webkit-touch-callout: default; }
 #img-hint { font-size: 12px; font-weight: 600; color: var(--muted); line-height: 1.4; word-break: keep-all; text-align: center; }
 
-/* 세로가 짧은 화면 */
-@media (max-height: 700px) { #head { min-height: 58px; padding-bottom: 8px; } #title { font-size: 20px; } .ing, .ing.big { min-height: 54px; } .ing .ic { font-size: 21px; } #top { padding-top: calc(8px + env(safe-area-inset-top, 0px)); } .btn { height: 44px; min-height: 44px; } }
-@media (max-height: 560px) { #hint { display: none; } #head { min-height: 40px; } }
-
-/* ═════════════ 반응형: 태블릿 세로 / PC 가로 ═════════════
- * 게임 로직은 공통이고 화면 배치만 바뀐다. 기기(UA)가 아니라 실제 viewport 크기·방향으로 판단한다.
- *  - 모바일 세로: 위 기본 레이아웃 그대로
- *  - 태블릿 세로(≥600px): 같은 세로형을 조금 더 넓게
- *  - PC/가로(≥1024px & landscape): 왼쪽 큰 3D 플레이 영역 + 오른쪽 도구 사이드바 (2열) */
-@media (min-width: 600px) and (orientation: portrait) { :root { --app-max-width: 640px; --content-width: 360px; } #head { padding-top: 10px; } }
-
-@media (min-width: 1024px) and (orientation: landscape) {
-  :root { --app-max-width: 1560px; --content-width: 300px; }
-  #app { display: grid; grid-template-columns: minmax(0, 1fr) clamp(280px, 23%, 360px); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "top top" "head head" "view side"; column-gap: 16px; padding: 0 24px 22px; box-shadow: none; }
-  #top { grid-area: top; padding: 18px 0 6px; max-width: 520px; width: 100%; margin: 0 auto; }
-  #head { grid-area: head; padding: 4px 0 14px; min-height: 0; }
-  #title { font-size: 26px; } #hint { font-size: 15px; margin-top: 4px; }
-  #view { grid-area: view; margin: 0; min-height: 0; }
-  #bottom { grid-area: side; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 0; min-height: 0; overflow-y: auto; scrollbar-width: none; }
-  #bottom::-webkit-scrollbar { display: none; }
-  #panel { flex: 0 1 auto; }
-  .ing-grid, .ing-grid.deco { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 0; }
-  .ing, .ing.big { min-height: 84px; gap: 5px; font-size: 15px; } .ing .ic { font-size: 30px; }
-  .ing-grid.deco .ing { min-height: 64px; font-size: 14px; gap: 4px; } .ing-grid.deco .ic { font-size: 24px; }
-  .ing-grid.tools .ing, .ing-grid.shapes .ing { min-height: 92px; }
-  .sw { width: 22px; height: 22px; }
-  #nav { flex-direction: column; gap: 10px; margin-top: auto; }
-  #tool-slot { order: -1; flex-wrap: wrap; } #tool-slot .btn.tool.icon { flex: 1; width: auto; height: 46px; }
-  #btn-reset { height: var(--button-height-secondary); } #btn-next { flex: none; width: 100%; height: 54px; font-size: 17px; }
-  .btn.tool { flex: 1; }
-  /* 결과: 오른쪽 사이드에 이름 입력 · 저장 · 공유 · 다시 만들기 (저장 이미지는 세로 공유용 규격 그대로) */
-  #result { grid-area: side; padding: 0; align-self: end; display: block; }
-  #result.hidden { display: none; }
-  .res-card { gap: 12px; } .res-btns { flex-direction: column; gap: 10px; } .res-btns .btn, .res-btns .btn.main { flex: none; width: 100%; height: 52px; }
-  .res-card input { height: 52px; }
-  #bake-pop { font-size: clamp(26px, 2.4vw, 38px); padding: 26px 42px; }
-  /* 메인 화면: 왼쪽 큰 빵 이미지 · 오른쪽 제목/문구/시작 */
-  #app.in-intro { display: block; padding: 0; }
-  #app.in-intro #view { position: absolute; margin: 0; left: calc(50% - 36px); top: 50%; height: min(78vh, 720px); width: auto; aspect-ratio: 402 / 603; transform: translate(-100%, -50%); }
-  #intro { padding: 0 0 0 calc(50% + 36px); justify-content: center; align-items: flex-start; gap: 30px; }
-  #intro .title-block { text-align: left; } #intro .title-block h1 { font-size: 52px; line-height: 1.2; } #intro .title-block p { font-size: 18px; margin-top: 12px; }
-  #intro .btn.big { width: 300px; max-width: none; height: 56px; font-size: 18px; }
+/* ── 반응형: 구조는 같고 여백만 바뀐다 ── */
+@media (max-width: 760px) {
+  :root { --edge-top: 24px; --edge-bottom: 30px; --edge-x: 20px; }
+  #meters { top: calc(var(--pt) + 148px); }
 }
-@media (min-width: 1024px) and (orientation: landscape) and (max-height: 720px) { #top { padding-top: 10px; } #head { padding-bottom: 8px; } #title { font-size: 22px; } .ing, .ing.big { min-height: 72px; } #app { padding-bottom: 14px; } }
-@media (min-width: 2200px) and (orientation: landscape) { :root { --app-max-width: 1800px; } }
+@media (max-width: 360px) { :root { --edge-x: 16px; --edge-top: 20px; } #top { column-gap: var(--gap); grid-template-columns: 44px minmax(0, 1fr) 0px; } #hud-mid { justify-self: stretch; } #hud-center { padding: 12px 14px 13px; } }
+/* PC: 안내 글자를 조금 키우고, 꾸미기 도구 두 묶음은 한 줄로 */
+@media (min-width: 1180px) { #title { font-size: 20px; } .ing { height: 70px; } #bottom:has(.ing-grid.deco) { --dock: 680px; } #panel:has(.ing-grid.deco) { display: flex; gap: var(--gap); } #panel .ing-grid + .ing-grid { margin-top: 0; } .ing-grid.deco .ing { height: 62px; } }
+/* 세로가 짧은 화면: 먼저 간격을 줄인다(버튼은 44px 이상 유지) */
+@media (max-height: 700px) { :root { --edge-top: 16px; --edge-bottom: 20px; --gap-btn: 8px; } #hud-center { padding: 9px 14px 10px; } #hud-mid { gap: 8px; } #hint { margin-top: 5px; } .ing { height: 56px; } .ing .ic { font-size: 21px; } .ing-grid.deco .ing { height: 48px; min-height: 48px; gap: 1px; } .btn.big { height: 50px; } #btn-reset, #btn-next, #tool-slot .btn { height: 44px; min-height: 44px; } }
+@media (max-height: 560px) { #hint { display: none; } }

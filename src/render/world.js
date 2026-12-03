@@ -35,7 +35,7 @@ export class World {
     const table = new THREE.Mesh(new THREE.PlaneGeometry(44, 40), new THREE.MeshLambertMaterial({ map: woodTexture() }));
     table.rotation.x = -Math.PI / 2; table.receiveShadow = true; scene.add(table);
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(44, 12), new THREE.MeshLambertMaterial({ map: tileTexture(), side: THREE.DoubleSide }));
-    wall.position.set(0, 6, -9); scene.add(wall);
+    wall.position.set(0, 6, -9); scene.add(wall); this.wall = wall;
     this.addProps(scene); this.makeIntroScene();
 
     // 도마 (+ 굽기용 트레이)
@@ -50,7 +50,7 @@ export class World {
 
     // 유리 믹싱 볼
     this.bowl = this.makeBowl(); this.bowl.position.y = BOWL_FLOOR; scene.add(this.bowl);
-    this.bowlX = 0; this.bowlOn = true;
+    this.bowlX = -9; this.bowlOn = false;
 
     // 반죽 & 섞기 비주얼
     this.dough = new DoughMesh(); scene.add(this.dough.group);

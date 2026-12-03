@@ -1,0 +1,31 @@
+'use strict';
+// 6단계 흐름: 재료 4종 → '재료 준비 완료!' + 자동 전환 없음 → 맛 선택하기 → 맛 선택 → 섞기, 이전 단계 복귀 시 중복 투입 없음.  QA_URL=... node tools/qa_stages6.cjs
+const L = require('./qa_lib.cjs'); const c = L.makeChecker();
+(async () => {
+  const b = await L.launch(); const a = await L.open(b, { w: 390, h: 844 }); const p = a.p;
+  const st = () => p.evaluate(() => ({ s: __game.state.stageIndex, step: ([...document.querySelectorAll('#dots i')].findIndex(i => i.className === 'cur') + 1) + '/6', title: document.getElementById('title').textContent, next: document.getElementById('btn-next').textContent, dis: document.getElementById('btn-next').disabled, pop: document.getElementById('bake-pop').textContent, popOn: document.getElementById('bake-pop').classList.contains('show'), dots: document.getElementById('dots').children.length }));
+  let s = await st(); c.ok(s.s === 1 && s.step.startsWith('1/6') && s.dots === 6 && s.dis && s.next.includes('맛 선택하기'), `1단계: ${s.step} / ${s.title} / 버튼 ${s.next} 비활성=${s.dis}`);
+  const y = () => p.evaluate(() => __game.world.fx.planeY);
+  const hold = async (kind, x, z, ms) => { await p.click(`[data-step="${kind}"]`); await p.waitForTimeout(250); const q = await a.scr(x, z, await y()); await a.hover(q); await p.waitForTimeout(250); await a.down(q); await p.waitForTimeout(ms); await a.up(); };
+  const tap = async (kind, x, z) => { await p.click(`[data-step="${kind}"]`); await p.waitForTimeout(250); const q = await a.scr(x, z, await y()); await a.hover(q); await p.waitForTimeout(250); await a.down(q); await a.up(); };
+  await hold('flour', -0.4, 0, 3500); await p.waitForTimeout(1200);
+  await tap('egg', 0.2, 0.2); await p.waitForTimeout(2500);
+  await hold('milk', 0.5, 0, 3200); await p.waitForTimeout(1200);
+  s = await st(); c.ok(s.dis, '버터 전에는 맛 선택하기 비활성');
+  await tap('butter', 0.3, -0.3); await p.waitForTimeout(2500);
+  s = await st(); c.ok(s.s === 1 && !s.dis && s.pop === '재료 준비 완료!', `완료 후 1단계 유지 + 버튼 활성 + 알림(${s.pop}) popOn=${s.popOn}`);
+  await L.shot(p, 'st6_ready'); await p.waitForTimeout(3500); s = await st(); c.ok(s.s === 1, '자동 전환 없음(3.5초 후에도 1단계)');
+  await p.click('#btn-next'); await p.waitForTimeout(1000); s = await st();
+  c.ok(s.s === 2 && s.step.startsWith('2/6') && s.title.includes('어떤 맛') && s.dis, `2단계: ${s.step} / ${s.title}`);
+  const ing0 = await p.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(__game.state.dough.ingredients).map(([k, v]) => [k, v.amount]))));
+  await p.click('[data-flavor="matcha"]'); await p.waitForTimeout(4500); s = await st(); c.ok(s.title.includes('섞어'), `맛 선택 후: ${s.title}`);
+  await L.shot(p, 'st6_mix');
+  await p.click('#btn-prev'); await p.waitForTimeout(800); s = await st(); const ing1 = await p.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(__game.state.dough.ingredients).map(([k, v]) => [k, v.amount]))));
+  c.ok(s.s === 1 && !s.dis && ing1 === ing0, `이전 단계 복귀: 1단계, 버튼 활성, 재료 동일(${ing1 === ing0})`);
+  c.ok(await p.evaluate(() => { const f = __game.world.mixVisual.field; let t = 0; for (let i = 0; i < f.n; i++) t += f.total(i); return t > 100 && !__game.state.dough.flavorChosen; }), '필드 유지, 맛 선택 초기화');
+  await p.click('#btn-next'); await p.waitForTimeout(800); s = await st(); c.ok(s.s === 2 && s.title.includes('어떤 맛'), '다시 맛 선택으로');
+  await p.click('[data-flavor="choco"]'); await p.waitForTimeout(4500);
+  await p.evaluate(() => { const g = __game, f = g.world.mixVisual.field; for (let k = 0; k < 120; k++) { const t = k * 0.35; f.push(Math.cos(t) * 0.7, Math.sin(t) * 0.7, -Math.sin(t) * 0.25, Math.cos(t) * 0.25, { R: 0.45, gain: 0.7 }); f.update({}, 0.02); } });
+  c.ok(a.errs.length === 0, '페이지 오류 없음 ' + a.errs.join('|'));
+  await b.close(); process.exit(c.fails ? 1 : 0);
+})();
