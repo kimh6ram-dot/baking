@@ -1,10 +1,10 @@
 // 재료 투입 3D 연출 (짧고 직관적, 약 2초). 재료마다 물리적 특성이 구분되게 표현한다.
 //  - 밀가루/분말: 종이 봉투가 볼 위로 와서 기울어지고 → 작은 가루 입자가 떨어져 볼 바닥에 수북하게 쌓인다
-//  - 계란: 계란이 볼 위로 와서 → 껍데기가 양쪽으로 갈라지고 → 노른자(둥근)와 흰자(반투명, 넓게 퍼짐)가 떨어진다. 껍데기는 제거
+//  - 계란: 볼 위에서 가로로 눕히고 → 톡 충격 → 지그재그 균열 → 좌우로 벌어지며 투명한 흰자와 노른자가 함께 흘러내림 → 빈 껍데기는 위로 치운다
 //  - 우유: 지붕형 우유팩이 기울어지고 → 작은 물방울 입자가 이어진 곡선으로 흘러 들어가 바닥을 따라 퍼진다
 // 막대/원기둥 같은 "긴 줄기" 메시는 쓰지 않는다. 액체·가루는 전부 작은 입자이고, 연출이 끝나면 임시 오브젝트는 즉시 제거(dispose)된다.
 import * as THREE from 'three';
-import { KMASS } from '../sim/matfield.js';
+import { KMASS, bowlSurface } from '../sim/matfield.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const ease = t => t * t * (3 - 2 * t);
@@ -123,8 +123,6 @@ function buildCarton() {
   root.userData.mouth = new THREE.Vector3(0.22, 0.5, 0).multiplyScalar(K);
   return root;
 }
-function eggHalf(flip) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), lam('#E9D6B8', { side: THREE.DoubleSide })); m.scale.set(0.27, flip * 0.36, 0.27); return m; }
-
 const PLANE_H = 2.6, OVER_R = 1.5, REST = { x: 1.3, z: 2.1 }, BUTTER = [0.44, 0.26, 0.34];
 // 계란 껍데기: 파단선이 지그재그(톱니)로 불규칙한 좌/우 껍데기 2종 + 균열선. 두 껍데기는 같은 파단선 함수를 써서 단면이 서로 맞물린다.
 //  매번 톱니 개수·높이·위치·기울기가 달라 "직선으로 자른 계란"처럼 보이지 않는다.
@@ -137,23 +135,50 @@ function eggShells() {
     const a0 = aj[j], a1 = j === J - 1 ? aj[0] + 6.2832 : aj[j + 1], tt = t < a0 ? (t + 6.2832 - a0) / (a1 - a0) : (t - a0) / (a1 - a0), v0 = vj[j], v1 = vj[(j + 1) % J];
     return Math.PI / 2 + v0 + (v1 - v0) * Math.min(1, Math.max(0, tt)) + tiltA * Math.sin(th + tiltP);
   };
-  const S = 56, R = 7;
+  const S = 56, R = 7, SC = [0.27, 0.36, 0.27];
   const shell = top => {
     const pos = [], idx = [];
     for (let i = 0; i <= R; i++) for (let s = 0; s <= S; s++) { const th = s / S * Math.PI * 2, pr = rim(th), t = i / R, ph = top ? pr * t : Math.PI - (Math.PI - pr) * t; pos.push(Math.sin(ph) * Math.cos(th), Math.cos(ph), Math.sin(ph) * Math.sin(th)); }
-    for (let i = 0; i < R; i++) for (let s = 0; s < S; s++) { const a = i * (S + 1) + s, b = a + 1, c = a + S + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+    for (let i = 0; i < R; i++) for (let s = 0; s < S; s++) { const a = i * (S + 1) + s, b = a + 1, c = a + S + 1, d = c + 1; if (top) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d); }      // 바깥을 향하는 면
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, lam('#E9D6B8', { side: THREE.DoubleSide })); m.scale.set(0.27, 0.36, 0.27); return m;
+    const outer = new THREE.Mesh(g, lam('#E9D6B8', { transparent: true })), inner = new THREE.Mesh(g, lam('#FFF7E6', { side: THREE.BackSide, transparent: true, emissive: '#3a3428' }));
+    outer.scale.set(...SC); inner.scale.set(SC[0] * 0.93, SC[1] * 0.93, SC[2] * 0.93);
+    // 껍데기 두께: 파단선을 따라 겉과 속을 잇는 띠
+    const ep = [], ei = []; for (let s = 0; s <= S; s++) { const th = s / S * Math.PI * 2, pr = rim(th), x = Math.sin(pr) * Math.cos(th), y = Math.cos(pr), z = Math.sin(pr) * Math.sin(th); ep.push(x * SC[0], y * SC[1], z * SC[2], x * SC[0] * 0.93, y * SC[1] * 0.93, z * SC[2] * 0.93); }
+    for (let s = 0; s < S; s++) { const a = s * 2; ei.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3)); eg.setIndex(ei); eg.computeVertexNormals();
+    const edge = new THREE.Mesh(eg, lam('#FFFDF4', { side: THREE.DoubleSide, transparent: true, emissive: '#4a4436' }));
+    const m = new THREE.Group(); m.add(outer, inner, edge); return m;
   };
   // 균열선: 충격 지점(s0)에서 양쪽으로 퍼지며 드러나는 얇은 띠 (setDrawRange 로 진행)
-  const s0 = Math.floor(Math.random() * S), order = Array.from({ length: S }, (_, s) => s).sort((a, b) => Math.min(Math.abs(a - s0), S - Math.abs(a - s0)) - Math.min(Math.abs(b - s0), S - Math.abs(b - s0)));
+  const s0 = Math.floor(S * 0.25), order = Array.from({ length: S }, (_, s) => s).sort((a, b) => Math.min(Math.abs(a - s0), S - Math.abs(a - s0)) - Math.min(Math.abs(b - s0), S - Math.abs(b - s0)));      // 균열은 화면 앞쪽에서 시작
   const cp = [], ci = []; for (let s = 0; s <= S; s++) { const th = s / S * Math.PI * 2, pr = rim(th); for (const dp of [-0.03, 0.03]) { const ph = pr + dp; cp.push(Math.sin(ph) * Math.cos(th) * 1.012, Math.cos(ph) * 1.012, Math.sin(ph) * Math.sin(th) * 1.012); } }
   for (const s of order) { const a = s * 2, b = a + 1, c = a + 2, d = a + 3; ci.push(a, b, c, b, d, c); }
   const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cp, 3)); cg.setIndex(ci); cg.setDrawRange(0, 0);
-  const crack = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: '#5E4025', side: THREE.DoubleSide })); crack.scale.set(0.27, 0.36, 0.27);
-  return { top: shell(true), bot: shell(false), crack, S, impact: s0 / S * Math.PI * 2 };
+  const crack = new THREE.Mesh(cg, new THREE.MeshBasicMaterial({ color: '#5E4025', side: THREE.DoubleSide })); crack.scale.set(...SC);
+  return { top: shell(true), bot: shell(false), crack, S };
 }
-function buildEggProp() { const g = new THREE.Group(); g.add(eggHalf(1), eggHalf(-1)); g.scale.setScalar(1.15); return g; }
+function buildEggProp() { const g = new THREE.Group(), m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), lam('#E9D6B8')); m.scale.set(0.27, 0.36, 0.27); g.add(m); g.scale.setScalar(1.15); return g; }
+// 껍데기에서 흘러내리는 날계란 흰자: 아래는 노른자를 감싼 도톰한 방울, 위는 껍데기에 매달려 늘어지는 가는 목
+function buildAlbumen() {
+  const M = 16, K = 14, g = new THREE.BufferGeometry(), pos = new Float32Array((M + 1) * K * 3), idx = [];
+  for (let i = 0; i < M; i++) for (let k = 0; k < K; k++) { const a = i * K + k, b = i * K + (k + 1) % K, c = a + K, d = b + K; idx.push(a, c, b, b, c, d); }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+  const mesh = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: '#EFE6B8', transparent: true, opacity: 0.56, specular: 0xffffff, shininess: 130, emissive: '#4a4224', emissiveIntensity: 0.35, depthWrite: false }));
+  mesh.frustumCulled = false; mesh.renderOrder = 6;
+  // x,z: 낙하 중심 · low: 방울 바닥 높이 · high: 꼬리 끝 높이 · R: 방울 반지름 · wob: 흔들림 위상
+  mesh.userData.shape = (x, z, low, high, R, wob) => {
+    const len = Math.max(0.02, high - low), head = Math.min(len, R * 1.9);
+    for (let i = 0; i <= M; i++) {
+      const y = low + len * (i / M), h = y - low;
+      let r = h < head ? R * Math.sin(Math.PI * Math.min(0.97, Math.max(0.03, h / head * 0.82))) : R * 0.5 * Math.max(0, 1 - (h - head) / Math.max(0.05, len - head)) + 0.022;
+      if (i === 0 || i === M) r = 0.004;
+      for (let k = 0; k < K; k++) { const a = k / K * Math.PI * 2, rr = r * (1 + 0.09 * Math.sin(a * 3 + wob + y * 5)), o = (i * K + k) * 3; pos[o] = x + Math.cos(a) * rr; pos[o + 1] = y; pos[o + 2] = z + Math.sin(a) * rr; }
+    }
+    g.attributes.position.needsUpdate = true; g.computeVertexNormals();
+  };
+  return mesh;
+}
 function buildButterProp() { const g = new THREE.Group(), m = new THREE.Mesh(new RoundedBoxGeometry(...BUTTER, 3, 0.05), lam('#FBDA5C')); g.add(m); return g; }
 
 // ───────── 우유 줄기: 입구에서 이어져 중력으로 휘어 떨어지는 곡선 튜브 (입자/원기둥 아님) ─────────
@@ -255,37 +280,57 @@ export class IngredientFx {
   }
 
   // ── 계란 ──
+  // 시간(초): 눕히기 0~0.28 · 충격/균열 ~0.5 · 좌우로 벌어짐 0.5~0.9 · 흘러내림/낙하 0.55~약 1.1 · 안착과 껍데기 치우기 ~1.5
   egg({ x = 0.5, z = 0, from = null }) {
     const f = this, mv = this.world.mixVisual, g = new THREE.Group(); this.group.add(g);
-    const sh = eggShells(), top = sh.top, bot = sh.bot, crack = sh.crack, rA = 1.0 + Math.random() * 0.5, rB = 0.85 + Math.random() * 0.5, rX = (Math.random() - 0.5) * 0.5, sgn = Math.random() < 0.5 ? 1 : -1; g.add(top, bot, crack);
+    const sh = eggShells(), HC = 0.19;
+    const half = (mesh, side) => { const pivot = new THREE.Group(), lay = new THREE.Group(); pivot.position.x = side * HC; lay.position.x = -side * HC; lay.rotation.z = -Math.PI / 2; lay.add(mesh); pivot.add(lay); g.add(pivot); return pivot; };      // 긴 축을 가로(좌우)로. 반쪽의 중심을 축으로 기운다
+    const right = half(sh.top, 1), left = half(sh.bot, -1), crackLay = new THREE.Group(); crackLay.rotation.z = -Math.PI / 2; crackLay.add(sh.crack); g.add(crackLay);
+    const shellMats = []; for (const m of [sh.top, sh.bot]) m.traverse(o => { if (o.isMesh) shellMats.push(o.material); });
     const start = from ? from.clone() : new THREE.Vector3(3.2, this.floor + 3.1, 0.6), over = new THREE.Vector3(x + 0.1, this.floor + 2.35, z + 0.15);
-    const T1 = from ? 0.3 : 0.5, T2 = 0.6, T3 = 0.34; let split = false, yolk = null, white = null, vy = 0, landed = false, spread = 0, landT = 0;
-    const yolkMat = new THREE.MeshStandardMaterial({ color: '#F7A307', roughness: 0.28, emissive: '#6B2E00', emissiveIntensity: 0.25 }), whiteMat = new THREE.MeshLambertMaterial({ color: '#F8F5EC', transparent: true, opacity: 0.62, depthWrite: false });
-    g.position.copy(start);
+    const T_LAY = 0.28, T_HIT = 0.44, T_OPEN = 0.5, T_POUR = 0.56, T_FALL = 0.72, G = 17;
+    const yolk = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshStandardMaterial({ color: '#FFA812', roughness: 0.16, emissive: '#7A3600', emissiveIntensity: 0.32 })); yolk.visible = false;
+    const white = buildAlbumen(); white.visible = false; this.group.add(yolk, white);
+    let y = over.y - 0.04, vy = 0, tail = over.y, tv = 0, landed = false, landT = 0, spread = null, landY = 0;
+    g.position.copy(start); g.scale.setScalar(1.15); g.rotation.z = Math.PI / 2;          // 들고 있던 모습(세로)에서 시작
     return {
       update(t, dt) {
-        if (t < T1) { const e = ease(t / T1); g.position.lerpVectors(start, over, e); g.position.y += Math.sin(e * Math.PI) * 0.25; g.rotation.z = 0.5 * (1 - e); }
-        else if (t < T1 + T2) { const k = (t - T1) / T2; g.position.copy(over); g.rotation.z = Math.sin(k * 30) * 0.18 * (1 - k * 0.3); g.position.y -= Math.sin(k * Math.PI * 3) * 0.04; crack.geometry.setDrawRange(0, Math.floor(Math.min(1, k * 1.15) * sh.S) * 6); }   // 톡톡 깨는 흔들림 + 충격 지점에서 균열이 양쪽으로 퍼짐
-        else {
-          const k = clamp((t - T1 - T2) / T3);
-          if (!split) {                                                  // 갈라지는 순간: 노른자와 흰자가 달걀 속에서 나와 떨어진다
-            split = true; g.rotation.z = 0; crack.visible = false;
-            yolk = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), yolkMat); yolk.scale.set(0.19, 0.16, 0.19); yolk.position.copy(over); yolk.position.y -= 0.12;
-            white = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), whiteMat); white.scale.set(0.27, 0.2, 0.27); white.position.copy(over); white.position.y -= 0.1; white.renderOrder = 6;
-            f.group.add(yolk, white);
-          }
-          const e = easeOut(k); top.position.set(0.3 * e * sgn, 0.2 * e, 0.06 * e * rX); top.rotation.z = -1.25 * e * rA * sgn; top.rotation.x = rX * e; bot.position.set(-0.3 * e * sgn, -0.06 * e, -0.05 * e * rX); bot.rotation.z = 1.25 * e * rB * sgn; bot.rotation.x = -rX * 0.6 * e;     // 껍데기가 양쪽으로 갈라져 벌어짐
-          if (landed) { const s = clamp(1 - (landT - 0.2) / 0.35); g.scale.setScalar(Math.max(0.001, s)); }                                                                  // 껍데기는 투입이 끝나갈 때 사라진다
+        // 1) 볼 위로 옮기며 가로로 눕힌다
+        const a = ease(clamp(t / T_LAY)); g.position.lerpVectors(start, over, a); g.rotation.z = (Math.PI / 2) * (1 - a);
+        // 2) 톡: 짧게 아래로 부딪히고 되돌아옴 → 균열
+        if (t > T_LAY && t < T_HIT) { const k = (t - T_LAY) / (T_HIT - T_LAY), hit = Math.sin(Math.PI * Math.min(1, k * 1.5)) * (k < 0.67 ? 1 : 0); g.position.y = over.y - 0.13 * hit; g.scale.set(1.15 * (1 + 0.05 * hit), 1.15 * (1 - 0.07 * hit), 1.15); }
+        else if (t >= T_HIT) g.scale.setScalar(1.15);
+        sh.crack.geometry.setDrawRange(0, Math.floor(clamp((t - T_LAY - 0.05) / 0.16) * sh.S) * 6);
+        // 3) 좌우로 벌어지고, 열린 쪽이 아래를 향해 살짝 기운다 (위아래 위치는 같음)
+        const o = ease(clamp((t - T_OPEN) / 0.4)), up = ease(clamp((t - 1.12) / 0.38));
+        crackLay.visible = t < T_OPEN + 0.04;
+        right.position.set(HC + 0.27 * o + 0.1 * up, 0, 0); left.position.set(-HC - 0.27 * o - 0.1 * up, 0, 0); right.rotation.z = 0.68 * o; left.rotation.z = -0.68 * o;
+        // 6) 빈 껍데기는 위로 들어 올리며 사라진다 (줄어들거나 떨어지지 않음)
+        if (up > 0) { g.position.y = over.y + 0.95 * up; for (const m of shellMats) m.opacity = 1 - ease(clamp((up - 0.3) / 0.7)); }
+        // 4) 내용물: 벌어진 틈에서 점성 있게 흘러나오다가 중력으로 떨어진다
+        if (t >= T_POUR && !landed) {
+          yolk.visible = white.visible = true;
+          const out = ease(clamp((t - T_POUR) / (T_FALL - T_POUR)));
+          if (t < T_FALL) y = over.y - 0.04 - 0.34 * out; else { vy -= G * dt; y += vy * dt; }
+          if (t > T_FALL + 0.13) { tv -= G * 1.4 * dt; tail += tv * dt; } else tail = over.y + 0.02;      // 꼬리는 껍데기에 매달려 늘어졌다가 뒤따라 떨어진다
+          tail = Math.max(tail, y + 0.42);
+          const ground = f.floor + mv.field.baseAt(over.x, over.z) + bowlSurface(Math.hypot(over.x, over.z)) + 0.003;
+          if (y - 0.1 <= ground) { landed = true; landY = ground; spread = mv.field.beginEgg(over.x, over.z); yolk.visible = false; }      // 떨어진 바로 그 위치에 노른자가 놓이고 흰자가 퍼지기 시작
+          else { const s = 0.17 * (0.55 + 0.45 * out), stretch = 1 + Math.min(0.2, -vy * 0.03); yolk.position.set(over.x, y, over.z); yolk.scale.set(s / Math.sqrt(stretch), s * 0.82 * stretch, s / Math.sqrt(stretch)); white.userData.shape(over.x, over.z, y - 0.2 * (0.5 + 0.5 * out), tail, 0.2 + 0.12 * out, t * 9); }
         }
-        if (yolk && !landed) {                                          // 낙하 → 쌓인 재료/바닥에 닿으면 노른자는 둥글게, 흰자는 넓게 퍼진다
-          vy -= 9.8 * dt; yolk.position.y += vy * dt; white.position.y += vy * dt * 0.97;
-          const ly = f.pile(yolk.position.x, yolk.position.z);
-          if (yolk.position.y <= ly + 0.1) { landed = true; mv.field.addEgg(yolk.position.x, yolk.position.z); yolk.visible = white.visible = false; }       // 떨어진 바로 그 위치에 노른자(둥글게)·흰자(주변으로 얇게 퍼짐)가 놓인다
+        // 5) 안착: 남은 흰자 줄기가 뒤따라 내려앉으며 얇고 불규칙하게 퍼진다
+        if (landed) {
+          landT += dt; mv.field.spreadEgg(spread, ease(clamp(0.35 + landT / 0.32)));
+          const k = clamp(landT / 0.13); tail += (landY - tail) * Math.min(1, dt * 30);
+          white.visible = k < 1; white.material.opacity = 0.42 * (1 - k);
+          if (white.visible) white.userData.shape(over.x, over.z, landY, Math.max(landY + 0.05, tail), 0.31 + 0.18 * k, t * 9);
         }
-        if (landed) { landT += dt; if (landT > 0.6) return true; }
-        return false;
+        return t >= 1.5 && landed && landT > 0.33;
       },
-      finish() { f.group.remove(g); g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); if (yolk) { if (!landed) mv.field.addEgg(yolk.position.x, yolk.position.z); f.group.remove(yolk, white); yolk.geometry.dispose(); white.geometry.dispose(); yolk = white = null; } },
+      finish() {
+        if (!spread) spread = mv.field.beginEgg(over.x, over.z); mv.field.spreadEgg(spread, 1);      // 중간에 끊겨도 계란은 빠짐없이 들어간다
+        f.dispose(g); f.dispose(yolk); f.dispose(white);
+      },
     };
   }
 

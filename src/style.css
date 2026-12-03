@@ -42,12 +42,6 @@ button { font: inherit; color: inherit; cursor: pointer; font-family: inherit; }
 #hint { display: block; margin-top: 7px; min-height: 1.3em; font-size: 13px; font-weight: 600; color: var(--muted); line-height: 1.35; word-break: keep-all; }
 #hint:empty { display: none; }
 
-/* 시점 전환(꾸미기 전용): 상단 HUD 바로 아래 오른쪽에 세로로 */
-#views { position: absolute; right: var(--pr); top: calc(100% + var(--gap-btn)); display: flex; flex-direction: column; gap: var(--gap); }
-#views[hidden] { display: none; }
-.btn.view { width: 48px; height: 44px; min-height: 44px; padding: 0; font-size: 13px; font-weight: 700; touch-action: manipulation; }
-.btn.tool.view.on, .btn.tool.view.on:active { background: #000; color: #fff; }
-
 /* ── 하단: 화면 중앙의 투명한 묶음 하나. 1줄 = 재료/도구, 2줄 = 다시하기(32%) · 다음(68%). 두 줄의 좌우 폭이 같다 ── */
 #bottom { bottom: var(--pb); left: 50%; right: auto; transform: translateX(-50%); width: min(var(--dock), calc(100% - var(--pl) - var(--pr))); display: grid; grid-template-columns: minmax(96px, 32fr) minmax(0, 68fr); grid-template-areas: "panel panel" "left right"; gap: var(--gap-btn) var(--gap); align-items: stretch; }
 #panel { grid-area: panel; min-width: 0; }
@@ -125,13 +119,17 @@ a.btn { display: inline-flex; }
 .res-btns .btn.main { flex: 1.6; }
 .res-card input { width: 100%; height: 46px; font: inherit; font-size: 16px; font-weight: 600; text-align: center; color: var(--text); background: #fff; border: 1px solid #000; border-radius: 2px; padding: 0 12px; user-select: text; -webkit-user-select: text; }
 .res-card input:focus { outline: 2px solid #000; outline-offset: -1px; }
+.res-card input::placeholder { color: var(--muted); opacity: 1; }
 #res-parts, .res-top, .res-sub, #res-comment { display: none; }
 
 /* ── 저장 미리보기 모달 ── */
 .modal { position: absolute; inset: 0; z-index: 30; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .modal.hidden { display: none; }
 .modal-box { background: #fff; border: 1px solid #000; padding: 14px; display: flex; flex-direction: column; gap: 10px; max-height: 100%; max-width: 100%; }
-.modal-box img { display: block; max-width: 100%; max-height: 60vh; max-height: 60dvh; object-fit: contain; align-self: center; user-select: auto; -webkit-user-select: auto; -webkit-touch-callout: default; }
+.modal .res-btns .btn { flex: 1 1 0; min-width: 0; height: 48px; min-height: 48px; padding: 0 4px; display: flex; align-items: center; justify-content: center; font-size: 15px; text-decoration: none; }
+.modal .res-btns .btn[hidden] { display: none; }
+.modal-box { width: min(360px, 100%); }
+.modal-box img { display: block; max-width: 100%; border: 1px solid var(--soft-border); min-height: 0; max-height: calc(100vh - 200px); max-height: calc(100dvh - 200px); object-fit: contain; align-self: center; user-select: auto; -webkit-user-select: auto; -webkit-touch-callout: default; }
 #img-hint { font-size: 12px; font-weight: 600; color: var(--muted); line-height: 1.4; word-break: keep-all; text-align: center; }
 
 /* ── 반응형: 구조는 같고 여백만 바뀐다 ── */

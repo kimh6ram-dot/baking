@@ -207,14 +207,15 @@ export class DecorLayer {
     const down = geo.userData.down || (geo.userData.down = new Uint8Array(pos.length / 3));
     for (let v = 0; v < pos.length; v += 3) {
       let y = orig[v + 1]; down[v / 3] = 0;
-      if (e.flat) { const i = Math.round((orig[v] + GRID_E) / GRID_PX - 0.5), j = Math.round((orig[v + 2] + GRID_E) / GRID_PX - 0.5), p = j * GRID_N + i; if (e.flat[p]) { down[v / 3] = 1; const c = ic.C[p], top = ic.base[p] + (c > 0.012 ? c - 0.01 : -0.03); if (y > top) y = Math.fround(top); } }
+      if (e.flat) { const i = Math.round((orig[v] + GRID_E) / GRID_PX - 0.5), j = Math.round((orig[v + 2] + GRID_E) / GRID_PX - 0.5), p = j * GRID_N + i; if (e.flat[p] && ic.steep(p)) down[v / 3] = 2; else if (e.flat[p]) { down[v / 3] = 1; const c = ic.C[p], top = ic.base[p] + (c > 0.012 ? c - 0.01 : -0.03); if (y > top) y = Math.fround(top); } }
       if (pos[v + 1] !== y) { pos[v + 1] = y; changed = true; }
     }
     // 완전히 눌린 삼각형은 펴 바른 면이 대신한다 → 그리지 않는다(윗면·아랫면이 겹쳐 납작해지며 검게 보이던 조각 제거)
     if (geo.index) {
       const I = geo.index.array, O = geo.userData.index || (geo.userData.index = I.slice());
       for (let i = 0; i < O.length; i += 3) {
-        const gone = down[O[i]] && down[O[i + 1]] && down[O[i + 2]], a = gone ? 0 : O[i], b = gone ? 0 : O[i + 1], c = gone ? 0 : O[i + 2];
+        const gone = (down[O[i]] && down[O[i + 1]] && down[O[i + 2]]) || down[O[i]] === 2 || down[O[i + 1]] === 2 || down[O[i + 2]] === 2,      // 옆면에서 눌린 크림은 펴 바른 면에 흡수(아래로 늘어지지 않게)
+           a = gone ? 0 : O[i], b = gone ? 0 : O[i + 1], c = gone ? 0 : O[i + 2];
         if (I[i] !== a || I[i + 1] !== b || I[i + 2] !== c) { I[i] = a; I[i + 1] = b; I[i + 2] = c; changed = true; geo.index.needsUpdate = true; }
       }
     }
@@ -298,7 +299,8 @@ export class DecorLayer {
   buildStroke(e) {
     const g = new THREE.Group(), mat = this.penMat(e.color), r = e.r;
     const pts = [];
-    for (const b of e.pts) { const s = this.surface(b); const p = s.p.clone().addScaledVector(s.n, r * 0.5); if (!pts.length || pts[pts.length - 1].distanceTo(p) > 1e-4) pts.push(p); }
+    const lift = e.color === PENS.choco.color ? 1.2 : 0.5;      // 초콜릿 펜은 한 층 위: 그린 순서와 상관없이 딸기 펜 위에 보인다
+    for (const b of e.pts) { const s = this.surface(b); const p = s.p.clone().addScaledVector(s.n, r * lift); if (!pts.length || pts[pts.length - 1].distanceTo(p) > 1e-4) pts.push(p); }
     const cap = p => { const m = new THREE.Mesh(this.capGeo || (this.capGeo = new THREE.SphereGeometry(1, 10, 8)), mat); m.position.copy(p); m.scale.setScalar(r * 1.04); m.castShadow = true; g.add(m); };
     if (pts.length === 1) { cap(pts[0]); return g; }
     const sm = smoothPath(resamplePath(pts, 0.045), 2); if (sm.length < 2) { cap(pts[0]); return g; }      // 일정 간격 재샘플 + 스무딩
@@ -347,14 +349,39 @@ export class DecorLayer {
     if (!entries.some(e => e.kind === 'icing') && this.icing.mass > 1e-3) this.icing.reset();               // 꾸미기 초기화: 펴 바른 크림도 함께 초기화
     this.syncDust(entries);
   }
+  // 가루(스프링클)를 생크림(짜 놓은 것 + 펴 바른 것) 위로 올리는 함수를 만든다. 윗면: 크림 높이 격자, 옆면: 법선 방향 광선
+  creamLift() {
+    const meshes = this.creamMeshes(); if (!meshes.length) return null;
+    const CELL = 0.02, SIZE = 6, W = Math.round(SIZE / CELL), top = this.topGrid || (this.topGrid = new Float32Array(W * W)); top.fill(-1);
+    for (const m of meshes) {
+      const A = m.geometry.attributes.position.array, I = m.geometry.index.array, count = Math.min(I.length, m.geometry.drawRange.count);
+      for (let t = 0; t < count; t += 3) {
+        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = A[a], az = A[a + 2], bx = A[b], bz = A[b + 2], cx = A[c], cz = A[c + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(det) < 1e-10) continue;
+        const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) + SIZE / 2) / CELL - 0.5)), i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx, cx) + SIZE / 2) / CELL - 0.5)), j0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) + SIZE / 2) / CELL - 0.5)), j1 = Math.min(W - 1, Math.floor((Math.max(az, bz, cz) + SIZE / 2) / CELL - 0.5));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const x = (i + 0.5) * CELL - SIZE / 2, z = (j + 0.5) * CELL - SIZE / 2, l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det; if (l1 < -0.01 || l2 < -0.01 || l1 + l2 > 1.01) continue;
+          const y = l1 * A[a + 1] + l2 * A[b + 1] + (1 - l1 - l2) * A[c + 1]; if (y > top[j * W + i]) top[j * W + i] = y;
+        }
+      }
+    }
+    const ray = this.liftRay || (this.liftRay = new THREE.Raycaster()), o = new THREE.Vector3(), d = new THREE.Vector3();
+    return (p, n) => {
+      if (n.y >= 0.12) { const i = Math.floor((p.x + SIZE / 2) / CELL), j = Math.floor((p.z + SIZE / 2) / CELL); if (i > 0 && j > 0 && i < W - 1 && j < W - 1) { let h = -1; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) h = Math.max(h, top[(j + dj) * W + i + di]); if (h > p.y - 0.01) p.y = Math.max(p.y, h); } return; }
+      this.group.updateMatrixWorld(true); o.copy(p).addScaledVector(n, 0.7).applyMatrix4(this.group.matrixWorld); d.copy(n).negate().transformDirection(this.group.matrixWorld); ray.set(o, d); ray.far = 0.71;
+      const hit = ray.intersectObjects(meshes, false)[0]; if (hit) p.copy(this.group.worldToLocal(hit.point.clone()));
+    };
+  }
   syncDust(entries) {
     let sig = ''; for (const e of entries) if (e.kind === 'dust') sig += e.id + ':' + e.items.length + ',';
+    const has = sig !== '';
+    if (has) { for (const e of entries) if (e.kind === 'cream' && !e.absorbedBy) sig += 'c' + e.id + ':' + e.ver + ','; sig += 'i' + this.icing.rev; }      // 크림이 바뀌면 그 위로 다시 올린다
     if (sig === this.dustSig) return; this.dustSig = sig;
+    const lift = has ? this.creamLift() : null;
     let ns = 0, ng = 0; const col = new THREE.Color();
     for (const e of entries) {
       if (e.kind !== 'dust') continue;
       for (const it of e.items) {
-        const s = this.surface(it.bind); _q.setFromUnitVectors(UP, s.n);
+        const s = this.surface(it.bind); if (lift) lift(s.p, s.n); _q.setFromUnitVectors(UP, s.n);
         if (e.type === 'sprinkle') {
           if (ns >= MAX_SPRINKLE) continue;
           _q2.setFromEuler(_e.set(Math.PI / 2, it.yaw, 0, 'YXZ')); _q.multiply(_q2);

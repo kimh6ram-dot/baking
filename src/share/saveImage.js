@@ -1,43 +1,47 @@
-// 저장/공유용 결과 이미지: 게임 UI와 분리된 1080×1920 전용 레이아웃(PNG).
-// 3D 장면은 engine.renderSquare 로 따로 렌더(확대 1배 고정)해 텍스트와 합성한다. 버튼·브라우저 UI는 포함되지 않는다.
-const FONT = "'Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
+// 저장/공유용 결과 이미지(1080×1920 PNG)와 전시장용 썸네일. 흰 바탕·검정 글씨의 담백한 템플릿.
+// 3D 는 render/studio.js 의 저장 전용 촬영 환경에서 따로 렌더한다. 게임 HUD·버튼은 포함되지 않는다.
+import { renderStudio, STUDIO_BG } from '../render/studio.js';
+
+const FONT = "'Pretendard Variable','Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
 export const IMG_W = 1080, IMG_H = 1920;
+const PHOTO_Y = 310, PHOTO_H = 1270;
+const TITLE = '나의 케이크', BRAND = 'CCOJIK PLAY', HANDLE = '@ccojik.dh';
 
 export function isInAppBrowser() { return /Instagram|FBAN|FBAV|KAKAOTALK|; wv\)|Line\/|NAVER|DaumApps|Snapchat|musical_ly/i.test(navigator.userAgent || ''); }
 
-function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
-function fitText(g, text, maxW, size, weight = 800) { while (size > 36) { g.font = `${weight} ${size}px ${FONT}`; if (g.measureText(text).width <= maxW) break; size -= 4; } return size; }
-function wrap(g, text, maxW) {
-  const words = text.split(' '), lines = []; let cur = '';
-  for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
-  if (cur) lines.push(cur); return lines;
+// 캔버스에 그리기 전에 한글 글꼴 조각을 실제로 내려받아 둔다(동적 서브셋 글꼴)
+async function loadFonts(text) {
+  if (!document.fonts || !document.fonts.load) return;
+  const wait = Promise.all([600, 700, 800].map(w => document.fonts.load(`${w} 48px 'Pretendard Variable'`, text))).catch(() => {});
+  await Promise.race([wait, new Promise(res => setTimeout(res, 2500))]);
 }
+// 폭에 맞게 크기를 줄이고, 그래도 넘치면 말줄임
+function fitLine(g, text, maxW, size, weight) {
+  const font = s => `${weight} ${s}px ${FONT}`; for (g.font = font(size); size > 34 && g.measureText(text).width > maxW; g.font = font(size)) size -= 2;
+  let t = text; while (g.measureText(t).width > maxW && t.length > 1) t = t.slice(0, -2) + '…'; return t;
+}
+function spaced(g, text, x, y, spacing) { g.save(); if ('letterSpacing' in g) { g.letterSpacing = spacing + 'px'; x += spacing / 2; } g.fillText(text, x, y); g.restore(); }
 
-export function composeResultImage(engine, info) {
+export function composeResultImage(engine, world, info) {
   const c = document.createElement('canvas'); c.width = IMG_W; c.height = IMG_H; const g = c.getContext('2d');
-  // 따뜻한 배경
-  const bg = g.createLinearGradient(0, 0, 0, IMG_H); bg.addColorStop(0, '#FFEBC8'); bg.addColorStop(0.55, '#FBD3A2'); bg.addColorStop(1, '#F2A878');
-  g.fillStyle = bg; g.fillRect(0, 0, IMG_W, IMG_H);
-  for (const [x, y, r, a] of [[160, 260, 420, 0.35], [940, 1080, 520, 0.22], [220, 1720, 380, 0.25]]) { const rg = g.createRadialGradient(x, y, 0, x, y, r); rg.addColorStop(0, `rgba(255,250,235,${a})`); rg.addColorStop(1, 'rgba(255,250,235,0)'); g.fillStyle = rg; g.fillRect(0, 0, IMG_W, IMG_H); }
+  g.fillStyle = STUDIO_BG; g.fillRect(0, 0, IMG_W, IMG_H);
+  g.drawImage(renderStudio(engine, world, { width: IMG_W, height: PHOTO_H }), 0, PHOTO_Y);      // 테두리·그림자 없이 배경과 이어진다
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  // 브랜드 (작게)
-  g.fillStyle = '#9A5A2A'; g.font = `800 34px ${FONT}`; g.save(); if ('letterSpacing' in g) g.letterSpacing = '8px'; g.fillText('CCOJIK PLAY', IMG_W / 2, 150); g.restore();
-  g.fillStyle = '#4A2F18'; g.font = `800 46px ${FONT}`; g.fillText('케이크 만들기', IMG_W / 2, 212);                    // 게임 이름
-  // 3D 렌더 (중앙, 둥근 사진 프레임)
-  const S = 960, X = (IMG_W - S) / 2, Y = 250, photo = engine.renderSquare(1080);
-  g.save(); g.shadowColor = 'rgba(90,40,10,0.35)'; g.shadowBlur = 50; g.shadowOffsetY = 24; roundRect(g, X, Y, S, S, 64); g.fillStyle = '#FFF8EC'; g.fill(); g.restore();
-  g.save(); roundRect(g, X + 14, Y + 14, S - 28, S - 28, 52); g.clip(); g.drawImage(photo, X + 14, Y + 14, S - 28, S - 28); g.restore();
-  // 케이크 이름 (크게)
-  g.fillStyle = '#4A2F18'; const ns = fitText(g, info.title, 920, 120); g.font = `800 ${ns}px ${FONT}`; g.fillText(info.title, IMG_W / 2, 1530);
-  g.fillStyle = 'rgba(120,70,30,0.7)'; g.font = `700 28px ${FONT}`; g.fillText('@ccojik.dh', IMG_W / 2, 1850);
+  g.fillStyle = '#777777'; g.font = `700 28px ${FONT}`; spaced(g, BRAND, IMG_W / 2, 164, 9);
+  g.fillStyle = '#000000'; g.font = `800 62px ${FONT}`; g.fillText(TITLE, IMG_W / 2, 258);
+  g.fillStyle = '#111111'; const name = fitLine(g, info.title, 900, 52, 700); g.fillText(name, IMG_W / 2, 1660);
+  g.fillStyle = '#999999'; g.font = `600 28px ${FONT}`; g.fillText(HANDLE, IMG_W / 2, 1808);
   return c;
 }
+// 전시장 카드용: 글씨 없이 케이크만 크게 (저장 이미지와 별도 생성)
+export function composeThumbnail(engine, world, size = 720) { return renderStudio(engine, world, { width: size, height: size, fill: 0.96 }); }
 
 export const canvasToBlob = c => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('toBlob'))), 'image/png'));
 
-// 이미지 생성 → { blob, url, file }
-export async function buildResultFile(engine, info) {
-  const canvas = composeResultImage(engine, info), blob = await canvasToBlob(canvas);
+// 이미지 생성 → { blob, url, file }. 미리보기는 이 PNG 를 그대로 보여준다
+export async function buildResultFile(engine, world, info) {
+  await loadFonts(BRAND + TITLE + HANDLE + info.title);
+  const canvas = composeResultImage(engine, world, info), blob = await canvasToBlob(canvas);
   return { blob, url: URL.createObjectURL(blob), file: new File([blob], 'ccojik-cake.png', { type: 'image/png' }) };
 }
 // 파일 공유 지원 여부 (Web Share Level 2)

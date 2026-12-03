@@ -7,7 +7,7 @@ const path = require('path'); const L = require('./qa_lib.cjs'); const c = L.mak
   await p.evaluate(() => { __showcase.buildShowcaseBody(__game.ctx); __game.goTo(6, true); }); await p.waitForTimeout(2500);
   const scr = (x, z) => L.surfScr(p, x, z);
   const tool = async id => { await p.click(`[data-tool="${id}"]`); await p.waitForTimeout(150); };
-  const view = async id => { await p.click(`[data-view="${id}"]`); await p.waitForTimeout(900); };
+  const view = async id => { await p.evaluate(id => { const e = __game.engine, az = id === 'back' ? Math.PI : 0, pitch = id === 'top' ? 82 : id === 'back' ? 55 : 60; e.orbitBy(az - e.orbitAzT, (pitch - 60) - e.orbitPitchT); }, id); await p.waitForTimeout(900); };
   const clip = { x: 220, y: 130, width: 560, height: 470 };
   const shot = n => p.screenshot({ path: path.join(L.ROOT, 'screenshot', 'sp_' + n + '.png'), clip });
   // 크림 상태 지문 + 총량(두께층 + 실린 크림 + 아직 눌리지 않은 짠 크림)

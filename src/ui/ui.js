@@ -55,15 +55,6 @@ export class UI {
       b.addEventListener('click', it.onClick); s.appendChild(b);
     }
   }
-  // 시점 전환 버튼 묶음(우측 상단 아래). list 가 없으면 숨긴다
-  setViews(list, onPick) {
-    const s = document.getElementById('views'); s.innerHTML = ''; s.hidden = !list; if (!list) return;
-    for (const v of list) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn tool view'; b.dataset.view = v.id; b.textContent = v.label; b.setAttribute('aria-label', v.title);
-      b.addEventListener('click', () => { this.markView(v.id); onPick(v.id); }); s.appendChild(b);
-    }
-  }
-  markView(id) { document.querySelectorAll('#views [data-view]').forEach(b => { const on = b.dataset.view === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); }
   toast(msg) {
     const t = this.el.toast; t.textContent = msg; t.classList.add('show');
     clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => t.classList.remove('show'), 1500);

@@ -120,6 +120,8 @@ export class IcingLayer {
     if (sw <= 0) { this.splat(this.C, x, z, total, drop); } else for (const [i, j, w] of list) this.splat(this.C, cx(i), cx(j), total * w / sw, drop);
     this.dirty = true;
   }
+  // 옆면(가파른 칸): 위에서 본 높이로는 크림 모양을 옮길 수 없는 곳
+  steep(p) { const { base, cover } = this; for (const q of [p - 1, p + 1, p - N, p + N]) if (q < 0 || q >= this.n || !cover[q] || base[p] - base[q] > 0.05) return true; return false; }
   // 짜 놓은 크림 메시 → 칸별 "윗면에서의 높이" (케이크 표면 기준)
   creamHeights(pos) {
     const h = new Map();

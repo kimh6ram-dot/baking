@@ -68,7 +68,7 @@ function penSegment(ctx, ndc) {
 // ── 생크림: 눌러서 도폴, 길게 눌러 쌓기, 드래그로 줄 짜기. 빵 표면 또는 이미 짠 크림 위에 짠다 ──
 const pickAll = (ctx, ndc) => { const h = ctx.engine.pick(ndc, [ctx.world.dough.mesh, ctx.world.paper, ...ctx.world.decor.creamMeshes(dc.cream ? dc.cream.id : -1)]); return h && h.object === ctx.world.paper && !plateOK(ctx, h) ? null : h; };      // 지금 짜고 있는 크림 자신은 제외(자기 위로 타고 올라가지 않게)
 function creamPoint(ctx, ndc) {
-  const hit = pickAll(ctx, ndc); if (!hit) return null; const info = ctx.world.decor.hitInfo(hit); if (!info.onCream && info.n.y < 0.2) return null; return info;       // info.plate: 판 위
+  const hit = pickAll(ctx, ndc); if (!hit) return null; const info = ctx.world.decor.hitInfo(hit); if (!info.onCream && info.n.y < -0.2) return null; return info;       // info.plate: 판 위
 }
 const arr3 = v => [+v.x.toFixed(4), +v.y.toFixed(4), +v.z.toFixed(4)];
 // 짤주머니 끝 = 크림이 실제로 나오는 위치. 오래 눌러 쌓일수록(도폴 높이) 끝도 같이 올라간다.
@@ -177,6 +177,11 @@ function placeItem(ctx, ndc, tool, spacing) {
 }
 
 // ── 스프링클/슈가: 터치·드래그 주변 화면 반경의 점들을 레이캐스트해서 표면에 닿은 곳에만 뿌림 ──
+// 크림 위의 한 점 바로 아래에 있는 케이크/판 표면
+function underCream(ctx, point) {
+  const ray = ctx.engine.ray; ray.set(_p.set(point.x, point.y + 0.5, point.z), new THREE.Vector3(0, -1, 0));
+  return ray.intersectObjects([ctx.world.dough.mesh, ctx.world.paper], false)[0] || null;
+}
 function dustAt(ctx, ndc, tool, count) {
   const d = ctx.state.dough, layer = ctx.world.decor, cnt = layer.counts(), asp = ctx.engine.camera.aspect, e = dc.dust;
   const cap = tool.id === 'sprinkle' ? MAX_SPRINKLE : MAX_SUGAR, have = tool.id === 'sprinkle' ? cnt.sprinkle : cnt.sugar;
@@ -184,7 +189,8 @@ function dustAt(ctx, ndc, tool, count) {
   const v = new THREE.Vector2(), R = 0.055;
   for (let k = 0; k < count; k++) {
     const a = rand(0, 6.283), r = Math.sqrt(Math.random()) * R; v.set(ndc.x + Math.cos(a) * r / Math.max(0.6, asp), ndc.y + Math.sin(a) * r);
-    const hit = ctx.engine.pick(v, [ctx.world.dough.mesh, ctx.world.paper]); if (!hit) continue;
+    let hit = ctx.engine.pick(v, [ctx.world.dough.mesh, ctx.world.paper, ...layer.creamMeshes()]); if (!hit) continue;
+    if (hit.object !== ctx.world.paper && hit.object !== ctx.world.dough.mesh) { hit = underCream(ctx, hit.point); if (!hit) continue; }      // 손가락이 크림 위: 그 아래 표면에 기록(표시는 크림 위)
     if (hit.object === ctx.world.paper) { if (!plateOK(ctx, hit)) continue; const pi = layer.hitInfo(hit); e.items.push({ bind: { local: { p: arr3(pi.p), n: arr3(pi.n) } }, surf: 'plate', yaw: rand(0, 6.283), ci: Math.floor(Math.random() * 6), scale: rand(0.7, 1.3) }); continue; }
     e.items.push({ bind: layer.bindHit(hit), yaw: rand(0, 6.283), ci: Math.floor(Math.random() * 6), scale: rand(0.7, 1.3) });
   }
@@ -196,21 +202,18 @@ function dustStroke(ctx, ndc, tool) {
   dc.lastNdc = ndc.clone();
 }
 
-// ── 시점 전환(꾸미기 전용 프리셋): 케이크 중심을 기준으로 정면 / 윗면 / 뒤쪽 ──
-const VIEWS = [{ id: 'front', label: '앞쪽', title: '앞쪽에서 보기' }, { id: 'top', label: '위쪽', title: '위쪽에서 보기' }, { id: 'back', label: '뒤쪽', title: '뒤쪽에서 보기' }];
-function viewFor(ctx, id) {
+// ── 시점: 케이크와 판의 중심을 기준으로 두 손가락/우클릭으로 자유 회전 ──
+const COARSE = window.matchMedia('(pointer: coarse)').matches;      // 터치 기기 안내 문구 구분
+function startView(ctx) {
   const wide = ctx.engine.camera.aspect > 1.15, fitW = Math.max(4.1, fitViewFor(ctx.state.dough.body)) * (wide ? 0.84 : 1);      // 케이크 주변 판도 충분히 보이게(케이크가 너무 작아지지 않는 선)
-  if (id === 'top') return { look: [0, 0.2, 0.2], pitch: 82, az: 0, fitW: Math.max(fitW, wide ? 4.2 : 4.6) };                    // 거의 탑뷰: 윗면·판 글씨용
-  if (id === 'back') return { look: [0, 0.2, 0.1], pitch: 55, az: Math.PI, fitW: wide ? fitW : Math.max(fitW, 4.6) };          // 케이크 뒷면과 판 뒤쪽
   return { look: [0, 0.2, 0.2], pitch: 60, az: 0, fitW };
 }
-function pickView(ctx, id) { endGesture(ctx); ctx.world.decor.hideBag(); dc.view = id; ctx.engine.glide(viewFor(ctx, id)); }
 
 export const decorateStage = {
-  id: 'decorate', name: '꾸미기', zoom: true, title: '마음대로 꾸며보세요',
+  id: 'decorate', name: '꾸미기', zoom: true, freeOrbit: true, title: '마음대로 꾸며보세요',
   view: { look: [0, 0.2, 0.2], pitch: 60, fitW: 6.2 },
   layout: { bowl: false, mix: false, paper: true },
-  hint: () => { const t = byId[dc.sel]; return t.id === 'spatula' ? '크림 위를 문질러 펴 발라요' : t.id === 'cream' ? '누르면 짜지고, 길게 누르면 쌓여요' : t.kind === 'pen' ? '케이크나 판 위에 그림을 그려요' : t.kind === 'item' ? '케이크나 판을 눌러서 올려요' : '문질러서 뿌려요'; },
+  hint: () => (COARSE ? '두 손가락으로 화면을 돌려보세요' : '우클릭 드래그로 화면을 돌려보세요'),
   meters: () => [],
   noReset: true,                                                      // 되돌리기/초기화가 있으므로 '다시하기' 버튼은 숨김
   canNext: () => true, nextLabel: '완성 →',
@@ -220,8 +223,7 @@ export const decorateStage = {
     const d = ctx.state.dough; dc.sel = dc.sel || 'choco'; endGesture(ctx); dc.capWarned = false;
     ctx.world.dough.group.rotation.y = 0; ctx.world.decor.icing.baseKey = null; ctx.world.decor.icing.setBase(ctx.world.dough);       // 빵 윗면 높이맵 (펴 바른 크림이 빵 곡면에 밀착)
     ctx.world.decor.plate = ctx.world.paper;                                                                          // 판 표면도 꾸미기 대상
-    dc.view = 'front'; ctx.engine.setView(viewFor(ctx, 'front'));
-    ctx.ui.setViews(VIEWS, id => pickView(ctx, id)); ctx.ui.markView('front');
+    ctx.engine.setView(startView(ctx));
     ctx.ui.setPanel(el => {
       const mkRow = tools => {
         const row = document.createElement('div'); row.className = 'ing-grid deco';
@@ -240,12 +242,12 @@ export const decorateStage = {
       { id: 'dc-clear', label: '🗑', title: '모두 지우기', onClick: () => { endGesture(ctx); ctx.state.dough.decor = []; } },
     ]);
   },
-  exit(ctx) { endGesture(ctx); ctx.world.wall.visible = true; },
+  exit(ctx) { endGesture(ctx); ctx.world.wall.visible = true; ctx.engine.setFree(false); ctx.engine.resetOrbit(); },      // 결과 화면은 기존 3/4 시점에서 시작
   update(dt, ctx) {
     // 스패츌러는 마우스 이벤트 수와 상관없이 화면 한 장에 한 번만 계산한다(렉 방지)
     if (dc.pend) { const q = dc.pend; dc.pend = null; if (dc.spat) spatulaSegment(ctx, q); }
     else if (dc.hov) { const q = dc.hov; dc.hov = null; if (!dc.down && dc.sel === 'spatula') spatulaPlace(ctx, q); }
-    ctx.world.wall.visible = ctx.engine.camera.position.z > -8;          // 뒤쪽 시점에서 뒷벽이 카메라를 가리지 않게
+    ctx.world.wall.visible = false;                                     // 360도 회전: 뒷벽이 카메라를 가리거나 갑자기 나타나지 않게
     document.querySelectorAll('#panel [data-tool]').forEach(b => b.classList.toggle('has', b.dataset.tool === dc.sel));
     const u = document.getElementById('dc-undo'), c = document.getElementById('dc-clear'), empty = ctx.state.dough.decor.length === 0;
     if (u) u.disabled = empty; if (c) c.disabled = empty;
@@ -255,6 +257,7 @@ export const decorateStage = {
   },
 
   pointer: {
+    orbitStart(ctx) { dc.hov = null; ctx.world.decor.hideBag(); },      // 회전하는 동안 도구는 치운다
     hover(ctx, e) { if (dc.sel === 'spatula') dc.hov = ctx.engine.ndc(e); },        // 누르지 않고 움직이면 도구만 따라간다
     down(ctx, e) {
       const t = byId[dc.sel], ndc = ctx.engine.ndc(e); dc.startLen = ctx.state.dough.decor.length; dc.down = true; dc.lastNdc = ndc.clone(); dc.stroke = null; dc.lastItemP = null;
@@ -277,7 +280,7 @@ export const decorateStage = {
       }
     },
     up(ctx, e) { endGesture(ctx); if (dc.sel === 'spatula' && e && e.pointerType === 'mouse') spatulaPlace(ctx, ctx.engine.ndc(e)); },
-    cancel(ctx) { dc.pend = null; const d = ctx.state.dough; while (d.decor.length > dc.startLen) { const e = d.decor.pop(); if (e.kind === 'icing') ctx.world.decor.undoIcing(e, d.decor); } endGesture(ctx); },   // 멀티터치(핀치) 시작 시 이번 제스처로 생긴 장식 제거
+    cancel(ctx) { if (!dc.down) return; dc.pend = null; const d = ctx.state.dough; while (d.decor.length > dc.startLen) { const e = d.decor.pop(); if (e.kind === 'icing') ctx.world.decor.undoIcing(e, d.decor); } endGesture(ctx); },   // 멀티터치(핀치) 시작 시 이번 제스처로 생긴 장식 제거
   },
 };
 void BOARD_TOP;

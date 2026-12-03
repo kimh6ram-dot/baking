@@ -4,6 +4,7 @@ import { Engine } from './render/engine.js';
 import { World } from './render/world.js';
 import { GameState } from './state/gameState.js';
 import { recalc } from './state/dough.js';
+import { defaultName } from './core/naming.js';
 import { UI } from './ui/ui.js';
 import { bindPointer } from './input/pointer.js';
 import { STAGES, CRAFT_COUNT } from './stages/index.js';
@@ -21,10 +22,12 @@ class Game {
     this.ui.buildDots(CRAFT_COUNT); this.engine.insetsFn = () => (this.stage.intro ? this.ui.introInsets() : this.ui.insets());
     this.bindUI();
     bindPointer(this.engine.canvas, () => {
-      const st = STAGES[this.state.stageIndex].pointer || {};
+      const stage = STAGES[this.state.stageIndex], st = stage.pointer || {};
       return { hover: e => st.hover && st.hover(this.ctx, e), down: e => st.down && st.down(this.ctx, e), move: e => st.move && st.move(this.ctx, e), up: e => st.up && st.up(this.ctx, e),
         cancel: e => (st.cancel ? st.cancel(this.ctx, e) : st.up && st.up(this.ctx, e)),
-        pinch: (e, ratio) => { if (this.engine.zoomEnabled) this.engine.zoomBy(ratio); } };   // 두 손가락 핀치 = 확대/축소
+        pinch: (e, ratio) => { if (this.engine.zoomEnabled) this.engine.zoomBy(ratio); },      // 두 손가락 핀치 = 확대/축소
+        orbit: stage.freeOrbit ? (e, dx, dy) => this.engine.orbitBy(-dx * 0.0095, dy * 0.3) : undefined,      // 두 손가락 이동 / 우클릭 드래그 = 시점 회전
+        orbitStart: () => st.orbitStart && st.orbitStart(this.ctx) };
     });
     this.engine.onFrame((dt, t) => this.frame(dt, t));
     this.goTo(0, true);
@@ -63,8 +66,8 @@ class Game {
     const s = this.stage, ctx = this.ctx, ui = this.ui;
     ui.showIntro(!!s.intro); ui.showResult(false); this.closeImageModal();
     if (!s.keepView) this.engine.resetOrbit();                       // 확대/회전은 꾸미기→결과에서만 유지
-    this.engine.zoomEnabled = !!s.zoom;
-    ui.setPanel(null); ui.setToolButton(null); ui.setViews(null);
+    this.engine.zoomEnabled = !!s.zoom; this.engine.setFree(s.freeOrbit);
+    ui.setPanel(null); ui.setToolButton(null);
     ui.cache.meters = null;
     this.world.setLayout(s.layout);
     this.engine.setView(s.view, instant);
@@ -83,14 +86,14 @@ class Game {
   restart() { this.goTo(0); }
 
   showResult(r) {
-    this.result = r; document.getElementById('res-name').value = r.title; this.ui.showResult(true);
+    this.result = r; document.getElementById('res-name').value = this.state.dough.name || ''; this.ui.showResult(true);      // 기본 이름은 미리 채우지 않는다(플레이스홀더만)
   }
-  getName() { const v = document.getElementById('res-name').value.trim(); return v || this.result.title; }
+  getName() { const v = document.getElementById('res-name').value.trim(); return v || defaultName(this.state.dough); }      // 비워 두면 저장·공유에만 맛 이름
 
   // ── 이미지 저장 / 공유 ──
   async makeImage() {
     if (this.imgBusy || !this.result) return null; this.imgBusy = true; this.ui.toast('이미지를 만드는 중이에요…');
-    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => r())); return await buildResultFile(this.engine, { title: this.getName() }); }
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; await new Promise(r => requestAnimationFrame(() => r())); return await buildResultFile(this.engine, this.world, { title: this.getName() }); }
     catch (e) { console.error(e); this.ui.toast('이미지를 만들지 못했어요'); return null; }
     finally { this.imgBusy = false; }
   }

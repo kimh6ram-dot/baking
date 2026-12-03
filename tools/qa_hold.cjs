@@ -62,7 +62,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m)
   await shot(p, `h_${MODE}_butter_done`);
 
   console.log('=== 맛 선택 → 주걱 ===');
-  s = await S(); console.log(' ', s.title, '|', s.hint); ok(s.title.includes('맛') && !s.spatula, '4재료 후 맛 선택, 주걱은 아직 비활성');
+  s = await S(); console.log(' ', s.title, '|', s.hint); ok(s.next && !s.spatula, '4재료 후 맛 선택하기 활성, 주걱은 아직 비활성'); await p.click('#btn-next'); await p.waitForTimeout(900);
   await shot(p, `h_${MODE}_flavor`); await p.click(`[data-flavor="${FLAVOR}"]`); await p.waitForFunction(() => !__game.world.fx.busy, null, { timeout: 12000 }); await p.waitForTimeout(600);
   s = await S(); console.log(' ', s.title, '|', s.hint); ok(s.spatula && s.title.includes('섞어'), '주걱 활성 + "주걱으로 섞어주세요"');
   const cv = await (await p.$('#gl')).boundingBox(), cx = cv.x + cv.width / 2, cy = cv.y + cv.height * 0.58;
