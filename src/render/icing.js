@@ -1,235 +1,244 @@
-// 아이싱(펴 바른 생크림) 레이어: 빵 윗면 위에 올라가는 "크림 두께 높이장" (80×80, 보존 이송).
-//  - 짜 놓은 생크림(별 단면 메시)은 헤드가 실제로 지나간 칸만 눌려 그 부피가 이 높이장으로 옮겨진다(지나가지 않은 부분은 모양 그대로)
-//  - 눌린 만큼의 크림은 칼날에 실려(load) 앞쪽에 얕게 쌓이고 빈 자리를 채운다. 새로 생기거나 사라지지 않는다
-//  - 메시: 케이크 윗면 삼각형을 그대로(1회 세분화) 법선 방향으로 두께만큼 띄운다 → 가파른 옆면에서도 몸체가 뚫고 나오지 않는다. 두께가 없는 정점은 알파로 숨긴다.
-//  - 하단 마감: 외곽선 가까운 띠는 격자 칸 값을 그대로 쓰지 않고, 외곽선 안쪽의 크림 양을 외곽선 방향으로 평균 내어 어디까지 내려올지 정한다(매끈한 경계)
-//  - 스패츌러가 지나간 결: 별도 범프 캔버스에 진행 방향의 가는 선을 그린다 (문지를수록 선이 부드러워짐)
+// 펴 바른 생크림 + 짜 놓은 크림의 눌림.
+//  - 두께와 색은 CreamSurface(케이크 윗면·모서리·옆면·판) 정점마다 저장한다. 부피 = Σ 두께×정점 면적
+//  - 짜 놓은 크림은 정점마다 "바로 아래 표면점 + 높이"를 갖는다. 스패츌러가 닿은 표면점 위의 정점만 점점 낮아지고
+//    (e.k: 1=원래 모양, 0=완전히 흡수) 줄어든 만큼의 부피가 표면 크림으로 옮겨진다 → 사라지지도, 두 겹으로 남지도 않는다
 import * as THREE from 'three';
-import { N, E, PX, AREA, GV } from '../sim/matfield.js';
+import { CreamSurface, edgeDist } from './creamSurface.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ss = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-const gi = x => (x + E) / PX - 0.5, cx = i => (i + 0.5) * PX - E;
-export const COAT = 0.04;                // 여러 번 문질렀을 때 남는 매끈한 크림층 두께
-const TALL = 0.22;                       // 짜 놓은 크림을 처음 눌렀을 때 한 칸에 남는 최대 두께
-const PILE = 0.12;                       // 칼날 앞에 밀려 쌓이는 크림의 최대 두께
-const BLADE_HALF = 0.125, BLADE_U0 = -0.04, BLADE_U1 = 0.17;      // 헤드가 크림에 닿는 영역(접촉점 기준, 칼날 축 방향 u0~u1, 반폭)
-const WB = 0.17;                         // 하단 마감 띠의 폭(외곽선에서 안쪽으로의 수평 거리)
-const CREAM_COL = new THREE.Color().setRGB(1, 244 / 255, 220 / 255, THREE.SRGBColorSpace), DEEP_COL = new THREE.Color().setRGB(1, 218 / 255, 189 / 255, THREE.SRGBColorSpace);
+export const COAT = 0.034;               // 여러 번 문질렀을 때 남는 매끈한 크림층 두께
+const PILE = 0.065;                      // 칼날 앞에 밀려 쌓이는 크림의 최대 두께
+const LEVEL_MAX = 0.055;                 // 고르게 편 면의 최대 높이(남는 크림은 아직 얇은 곳으로)
+const MAXT = 0.09;                        // 한 곳에 남을 수 있는 최대 두께(넘치면 칼날에 실린다)
+const SHOW = 0.01;                       // 이보다 얇은 크림은 그리지 않는다
+const BLADE_HALF = 0.13, BLADE_U0 = -0.12, BLADE_U1 = 0.17;      // 금속 헤드가 닿는 영역(접촉점 기준, 칼날 축 방향 u0~u1, 반폭)
+const BLADE_DEPTH = 0.22;                // 접촉 평면에서 위아래로 이만큼까지의 표면이 닿는다(둥근 모서리)
+const PRESS_LEN = 0.14;                  // 이 거리를 문지를 때마다 짠 크림의 높이가 1/e 로 준다
+const VANILLA = new THREE.Color().setRGB(1, 244 / 255, 220 / 255, THREE.SRGBColorSpace);
+
+// 크림 색 섞기: 지각 색공간(OKLab)에서 섞되 채도는 두 색의 평균을 유지한다. 그대로 평균 내면 보색끼리 섞일 때 회갈색이 되므로, 색상만 중간으로 옮기고 파스텔의 선명함은 남긴다
+const toLab = (r, g, b, o) => { const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b); o[0] = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s; o[1] = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s; o[2] = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s; return o; };
+const _a = [0, 0, 0], _b = [0, 0, 0];
+export function mixCream(K, i, r, g, b, w) {
+  if (w <= 0) return;
+  if (Math.abs(K[i] - r) + Math.abs(K[i + 1] - g) + Math.abs(K[i + 2] - b) < 1e-4) return;
+  const A = toLab(K[i], K[i + 1], K[i + 2], _a), B = toLab(r, g, b, _b), mean = Math.hypot(A[1], A[2]) * (1 - w) + Math.hypot(B[1], B[2]) * w;
+  const L = Math.min(0.975, A[0] + (B[0] - A[0]) * w); let a = A[1] + (B[1] - A[1]) * w, bb = A[2] + (B[2] - A[2]) * w;
+  let len = Math.hypot(a, bb);
+  if (len < mean * 0.25) { const D = w < 0.5 ? A : B; a = D[1]; bb = D[2]; len = Math.hypot(a, bb); }          // 정반대 색이 반반이면 더 많은 쪽 색상을 따른다
+  if (len > 1e-5) { const f = mean / len; a *= f; bb *= f; }
+  const l = (L + 0.3963377774 * a + 0.2158037573 * bb) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * bb) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * bb) ** 3;
+  K[i] = clamp(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s); K[i + 1] = clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s); K[i + 2] = clamp(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+}
 
 export class IcingLayer {
   constructor(parent) {
-    const n = N * N; this.n = n; this.C = new Float32Array(n); this.T = new Float32Array(n); this.D = new Float32Array(n);
-    this.base = new Float32Array(n); this.cover = new Uint8Array(n); this.baseKey = null; this.cen = [0, 0];
-    const bc = this.bumpCanvas = document.createElement('canvas'); bc.width = bc.height = 512; this.bx = bc.getContext('2d'); this.bx.fillStyle = '#808080'; this.bx.fillRect(0, 0, 512, 512);
-    const bump = this.bump = new THREE.CanvasTexture(bc); bump.generateMipmaps = true;
-    this.geo = new THREE.BufferGeometry(); this.S = null;      // 형상은 setBase 에서 케이크 표면으로부터 만든다
-    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, bumpMap: bump, bumpScale: 1.4, alphaTest: 0.5, roughness: 0.46, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.55, emissive: '#3b2f1d', emissiveIntensity: 0.2 }));
-    this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.visible = false; parent.add(this.mesh);
-    this.dirty = false; this.mass = 0; this.load = 0; this.rev = 0;
+    this.surf = null; this.n = 0; this.C = new Float32Array(0); this.K = new Float32Array(0); this.cen = [0, 0];
+    this.geo = new THREE.BufferGeometry();
+    this.mesh = new THREE.Mesh(this.geo, new THREE.MeshPhysicalMaterial({ vertexColors: true, alphaTest: 0.5, roughness: 0.5, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.55, emissive: '#3b2f1d', emissiveIntensity: 0.2 }));
+    this.mesh.receiveShadow = true; this.mesh.frustumCulled = false; this.mesh.visible = false; parent.add(this.mesh);
+    this.dirty = false; this.mass = 0; this.rev = 0; this.version = 0; this.blade = [[], []];      // 칼날에 실린 크림: [케이크 몫, 판 몫], 색마다 { v: 부피, r, g, b }
   }
-  reset() { this.load = 0; this.C.fill(0); this.bx.fillStyle = '#808080'; this.bx.fillRect(0, 0, 512, 512); this.bump.needsUpdate = true; this.mass = 0; this.dirty = true; this.mesh.visible = false; }
-  snapshot() { return { C: this.C.slice(), bump: this.bx.getImageData(0, 0, 512, 512) }; }
-  restore(s) { this.load = 0; this.C.set(s.C); this.bx.putImageData(s.bump, 0, 0); this.bump.needsUpdate = true; this.dirty = true; this.recount(); }
-  recount() { let m = 0; for (let p = 0; p < this.n; p++) m += this.C[p]; this.mass = m; this.mesh.visible = m > 1e-3; }
+  get load() { return this.blade[0].reduce((s, b) => s + b.v, 0); }
+  get pload() { return this.blade[1].reduce((s, b) => s + b.v, 0); }
+  reset() { this.blade = [[], []]; this.C.fill(0); for (let i = 0; i < this.K.length; i += 3) { this.K[i] = VANILLA.r; this.K[i + 1] = VANILLA.g; this.K[i + 2] = VANILLA.b; } this.mass = 0; this.dirty = true; this.mesh.visible = false; }
+  snapshot() { return { C: this.C.slice(), K: this.K.slice(), blade: this.blade.map(l => l.map(b => ({ ...b }))), version: this.version }; }
+  restore(s) { this.blade = [[], []]; if (s.version === this.version) { this.C.set(s.C); this.K.set(s.K); this.blade = s.blade.map(l => l.map(b => ({ ...b }))); } this.dirty = true; this.recount(); }
+  recount() { let m = 0; const A = this.surf && this.surf.area; for (let v = 0; v < this.n; v++) m += this.C[v] * A[v]; this.mass = m; }
 
-  // 빵 윗면 높이맵: 렌더 정점(dm.arr)의 윗면 삼각형을 격자에 래스터화 (bread 가 바뀌면 다시)
-  setBase(dm) {
-    const key = dm.geo; if (this.baseKey === key && this._ver === dm.topo.n) return; this.baseKey = key; this._ver = dm.topo.n;
-    const A = dm.arr, I = dm.topo.index, tt = dm.topo.topTris; this.base.fill(0); this.cover.fill(0); let sx = 0, sz = 0, c = 0;
-    for (let q = 0; q < tt.length; q++) {
-      const t = tt[q], a = I[t] * 3, b = I[t + 1] * 3, d = I[t + 2] * 3, ax = A[a], az = A[a + 2], bx = A[b], bz = A[b + 2], dx = A[d], dz = A[d + 2];
-      const x0 = Math.min(ax, bx, dx), x1 = Math.max(ax, bx, dx), z0 = Math.min(az, bz, dz), z1 = Math.max(az, bz, dz), det = (bz - dz) * (ax - dx) + (dx - bx) * (az - dz); if (Math.abs(det) < 1e-9) continue;
-      for (let j = Math.max(0, Math.floor(gi(z0))); j <= Math.min(N - 1, Math.ceil(gi(z1))); j++) for (let i = Math.max(0, Math.floor(gi(x0))); i <= Math.min(N - 1, Math.ceil(gi(x1))); i++) {
-        const x = cx(i), z = cx(j), l1 = ((bz - dz) * (x - dx) + (dx - bx) * (z - dz)) / det, l2 = ((dz - az) * (x - dx) + (ax - dx) * (z - dz)) / det, l3 = 1 - l1 - l2; if (l1 < -0.001 || l2 < -0.001 || l3 < -0.001) continue;
-        const y = l1 * A[a + 1] + l2 * A[b + 1] + l3 * A[d + 1], p = j * N + i; if (!this.cover[p] || y > this.base[p]) { this.base[p] = y; this.cover[p] = 1; }
-      }
+  // 케이크 모양(과 판)으로 표면을 만든다. 모양이 그대로면 펴 바른 크림을 유지한 채 다시 쓰지 않는다
+  setBase(dm, plate = null) {
+    const A = dm.arr, I = dm.topo.index, tt = dm.topo.topTris;
+    let sig = 0; for (let q = 0; q < tt.length; q += 7) { const i = I[tt[q]] * 3; sig += A[i] * 1.3 + A[i + 1] * 2.1 + A[i + 2] * 0.7; }
+    const same = this.surf && this.sig && this.sig.n === dm.topo.n && Math.abs(this.sig.s - sig) < 0.05 && (!plate || this.sig.plate);
+    if (same) return;
+    let rect = null;
+    if (plate) {                                                            // 판 위에서 칼날이 닿을 수 있는 범위(가장자리 0.1 안쪽)
+      plate.updateMatrixWorld(true);                                      // 케이크 그룹의 지금 위치(오븐에서 나오는 중일 수 있음)에는 의존하지 않는다
+      const pts = [[-2.15, -1.8], [2.15, -1.8], [-2.15, 1.8], [2.15, 1.8]].map(([x, y]) => plate.localToWorld(new THREE.Vector3(x, y, 0)));
+      rect = { x0: Math.min(...pts.map(p => p.x)), x1: Math.max(...pts.map(p => p.x)), z0: Math.min(...pts.map(p => p.z)), z1: Math.max(...pts.map(p => p.z)), y: plate.userData.top };
     }
-    for (let p = 0; p < this.n; p++) if (this.cover[p]) { sx += cx(p % N); sz += cx((p / N) | 0); c++; } this.cen = c ? [sx / c, sz / c] : [0, 0]; this._edge = null;
-    this.buildSurface(dm); this.dirty = true;
-  }
-
-  // 케이크 윗면 → 크림 메시의 바탕(정점 위치·법선·외곽선까지의 거리). 빵 모양이 바뀔 때 한 번만 계산한다.
-  buildSurface(dm) {
-    const A = dm.arr, I = dm.topo.index, tt = dm.topo.topTris, map = new Map(), P = [];
-    const vert = i => { let v = map.get(i); if (v === undefined) { v = P.length / 3; map.set(i, v); P.push(A[i * 3], A[i * 3 + 1], A[i * 3 + 2]); } return v; };
-    let tris = []; for (let q = 0; q < tt.length; q++) { const t = tt[q]; tris.push([vert(I[t]), vert(I[t + 1]), vert(I[t + 2])]); }
-    // 법선(면적 가중)
-    const Nn = new Array(P.length).fill(0);
-    for (const [a, b, c] of tris) { const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; for (const i of [a, b, c]) { Nn[i * 3] += nx; Nn[i * 3 + 1] += ny; Nn[i * 3 + 2] += nz; } }
-    let up = 0; for (let i = 1; i < Nn.length; i += 3) up += Nn[i]; const sg = up < 0 ? -1 : 1;
-    for (let i = 0; i < Nn.length; i += 3) { const l = Math.hypot(Nn[i], Nn[i + 1], Nn[i + 2]) || 1; for (let k = 0; k < 3; k++) Nn[i + k] *= sg / l; }
-    // 1회 세분화(중점은 원래 삼각형 면 위) → 경계와 두께 변화가 더 매끈
-    if (tris.length < 6000) {
-      const mid = new Map(), m = (u, v) => { const k = u < v ? u * 100000 + v : v * 100000 + u; let w = mid.get(k); if (w === undefined) { w = P.length / 3; mid.set(k, w); for (let c = 0; c < 3; c++) { P.push((P[u * 3 + c] + P[v * 3 + c]) / 2); Nn.push((Nn[u * 3 + c] + Nn[v * 3 + c]) / 2); } } return w; };
-      const out = []; for (const [a, b, c] of tris) { const ab = m(a, b), bc = m(b, c), ca = m(c, a); out.push([a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]); } tris = out;
-    }
-    const nv = P.length / 3;
-    // 외곽선: 한 번만 쓰인 변 → 고리로 잇는다
-    const dir = new Set(); for (const [a, b, c] of tris) { dir.add(a * 100000 + b); dir.add(b * 100000 + c); dir.add(c * 100000 + a); }
-    const next = new Map(); for (const k of dir) { const u = Math.floor(k / 100000), v = k % 100000; if (!dir.has(v * 100000 + u)) next.set(u, v); }
-    const loops = [], seen = new Set(); for (const s0 of next.keys()) { const L = []; let u = s0; while (u !== undefined && !seen.has(u)) { seen.add(u); L.push(u); u = next.get(u); } if (L.length > 7) loops.push(L); }
-    const B = [];       // 외곽 정점: { x, z, 안쪽 방향, 이전/다음 }
-    for (const L of loops) {
-      const o = B.length, n = L.length; let per = 0; for (let k = 0; k < n; k++) per += Math.hypot(P[L[(k + 1) % n] * 3] - P[L[k] * 3], P[L[(k + 1) % n] * 3 + 2] - P[L[k] * 3 + 2]);
-      const w = Math.max(1, Math.round(0.07 * n / Math.max(0.1, per))); let vote = 0; const raw = [];
-      for (let k = 0; k < n; k++) { const i = L[k], a = L[(k - w + n) % n], b = L[(k + w) % n]; let tx = P[b * 3] - P[a * 3], tz = P[b * 3 + 2] - P[a * 3 + 2]; const l = Math.hypot(tx, tz) || 1; const ix = -tz / l, iz = tx / l; raw.push([ix, iz]); vote += (this.coverAt(P[i * 3] + ix * 0.1, P[i * 3 + 2] + iz * 0.1) ? 1 : 0) - (this.coverAt(P[i * 3] - ix * 0.1, P[i * 3 + 2] - iz * 0.1) ? 1 : 0); }
-      const f = vote < 0 ? -1 : 1;
-      for (let k = 0; k < n; k++) B.push({ i: L[k], x: P[L[k] * 3], z: P[L[k] * 3 + 2], ix: raw[k][0] * f, iz: raw[k][1] * f, prev: o + (k - 1 + n) % n, next: o + (k + 1) % n, step: per / n });
-    }
-    // 정점별: 가장 가까운 외곽 변(a→b, t)과 거리
-    const dist = new Float32Array(nv).fill(9), sa = new Int32Array(nv).fill(-1), sb = new Int32Array(nv), st = new Float32Array(nv);
-    for (let v = 0; v < nv; v++) {
-      const x = P[v * 3], z = P[v * 3 + 2];
-      for (let k = 0; k < B.length; k++) { const a = B[k], b = B[a.next], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez, t = l2 > 0 ? clamp(((x - a.x) * ex + (z - a.z) * ez) / l2) : 0, d = Math.hypot(x - a.x - ex * t, z - a.z - ez * t); if (d < dist[v]) { dist[v] = d; sa[v] = k; sb[v] = a.next; st[v] = t; } }
-    }
-    // 바닥에 닿는 곳의 법선은 바깥 수평 방향으로 → 마감선이 판에 붙어 고르게 이어진다
-    for (let v = 0; v < nv; v++) {
-      if (sa[v] < 0) continue; const k = 1 - ss(0.005, 0.07, dist[v]); if (k <= 0) continue; const a = B[sa[v]], b = B[sb[v]], t = st[v], ox = -(a.ix + (b.ix - a.ix) * t), oz = -(a.iz + (b.iz - a.iz) * t);
-      Nn[v * 3] += (ox - Nn[v * 3]) * k; Nn[v * 3 + 1] *= 1 - k; Nn[v * 3 + 2] += (oz - Nn[v * 3 + 2]) * k;
-    }
-    for (let i = 0; i < nv * 3; i += 3) { const l = Math.hypot(Nn[i], Nn[i + 1], Nn[i + 2]) || 1; Nn[i] /= l; Nn[i + 1] /= l; Nn[i + 2] /= l; }
-    const index = new Uint32Array(tris.length * 3); tris.forEach((t, k) => index.set(t, k * 3));
-    const uv = new Float32Array(nv * 2); for (let v = 0; v < nv; v++) { uv[v * 2] = (P[v * 3] + E) / (2 * E); uv[v * 2 + 1] = 1 - (P[v * 3 + 2] + E) / (2 * E); }
+    const s = this.surf = new CreamSurface(A, I, tt, rect); this.sig = { n: dm.topo.n, s: sig, plate: !!plate }; this.cen = s.cen; this.version++;
+    this.n = s.n; this.C = new Float32Array(s.n); this.K = new Float32Array(s.n * 3); this.Td = new Float32Array(s.n); this.Ta = new Float32Array(s.n); this.tmp = new Float32Array(s.n); this.alpha = new Float32Array(s.n); this.mark = new Int32Array(s.n); this.tick = 0;
     this.geo.dispose(); const geo = this.geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(P), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nv * 4), 4)); geo.setIndex(new THREE.BufferAttribute(index.slice(), 1)); this.mesh.geometry = geo;
-    this.S = { nv, P: Float32Array.from(P), N: Float32Array.from(Nn), index, B, dist, sa, sb, st, alpha: new Float32Array(nv), reach: new Float32Array(B.length), coat: new Float32Array(B.length), tmp: new Float32Array(B.length) };
+    geo.setAttribute('position', new THREE.BufferAttribute(s.P.slice(), 3)); geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(s.n * 4), 4)); geo.setIndex(new THREE.BufferAttribute(s.index.slice(), 1)); geo.setDrawRange(0, 0); this.mesh.geometry = geo;
+    this.reset();
   }
-  // 윗면 외곽선까지의 거리와 방향(바깥쪽). 딸기 등 토핑의 방향 계산용
+  // 외곽선까지의 거리와 바깥 방향(딸기 방향 등)
   edgeInfo(x, z) {
-    if (!this._edge) { const e = []; for (let p = 0; p < this.n; p++) { if (!this.cover[p]) continue; const i = p % N, j = (p / N) | 0; if (i === 0 || j === 0 || i === N - 1 || j === N - 1 || !this.cover[p - 1] || !this.cover[p + 1] || !this.cover[p - N] || !this.cover[p + N]) e.push([cx(i), cx(j)]); } this._edge = e; }
-    let bd = 1e9, bx = 0, bz = 0; for (const [ex, ez] of this._edge) { const d = (ex - x) * (ex - x) + (ez - z) * (ez - z); if (d < bd) { bd = d; bx = ex; bz = ez; } }
-    let dist = Math.sqrt(bd), ox = bx - x, oz = bz - z, l = Math.hypot(ox, oz); if (l < 1e-3) { ox = x - this.cen[0]; oz = z - this.cen[1]; l = Math.hypot(ox, oz); } if (l < 1e-3) return { dist: 9, ox: 0, oz: 0 };
+    const E = this.surf.outline; let dist = edgeDist(x, z, E), ox = 0, oz = 0;
+    for (const [x0, z0, x1, z1] of E) { const ex = (x0 + x1) / 2 - x, ez = (z0 + z1) / 2 - z, d = Math.hypot(ex, ez); if (d > dist + 0.15 || d < 1e-4) continue; const w = Math.exp(-Math.max(0, d - dist) / 0.04) / d; ox += ex * w; oz += ez * w; }
+    let l = Math.hypot(ox, oz); if (l < 1e-3) { ox = x - this.cen[0]; oz = z - this.cen[1]; l = Math.hypot(ox, oz); } if (l < 1e-3) return { dist: 9, ox: 0, oz: 0 };
     return { dist, ox: ox / l, oz: oz / l };
   }
-  coverAt(x, z) { const i = Math.round(gi(x)), j = Math.round(gi(z)); return i >= 0 && j >= 0 && i < N && j < N && !!this.cover[j * N + i]; }
-  thickAt(x, z) { const gx = gi(x), gz = gi(z), i = Math.floor(gx), j = Math.floor(gz); if (i < 0 || j < 0 || i >= N - 1 || j >= N - 1) return 0; const fx = gx - i, fz = gz - j, C = this.C, p = j * N + i; return C[p] * (1 - fx) * (1 - fz) + C[p + 1] * fx * (1 - fz) + C[p + N] * (1 - fx) * fz + C[p + N + 1] * fx * fz; }
+  // 처음부터 발라 둔 크림(메인 화면): fn(x,y,z,케이크 위인지) 가 true 인 정점에 thick 두께
+  coat(fn, color, thick) { const { P, nCake, n } = this.surf; for (let v = 0; v < n; v++) if (fn(P[v * 3], P[v * 3 + 1], P[v * 3 + 2], v < nCake)) { this.C[v] = thick; color.toArray(this.K, v * 3); } this.dirty = true; this.recount(); this.flush(); }
+  thickAt(tri, b, arr = this.C) { const I = this.surf.index; return arr[I[tri * 3]] * b[0] + arr[I[tri * 3 + 1]] * b[1] + arr[I[tri * 3 + 2]] * b[2]; }
+  add(v, volume, r, g, b, blend = 1) { if (volume <= 0) return; const t = volume / this.surf.area[v]; mixCream(this.K, v * 3, r, g, b, this.C[v] < 0.003 ? 1 : t / (this.C[v] + t) * blend); this.C[v] += t; }
+  // 칼날에 실은 크림. 케이크에서 긁은 몫(load)은 케이크에만, 판에서 긁은 몫(pload)은 판에만 다시 발린다 → 판에 엉뚱한 얼룩이 생기지 않는다
+  // 칼날에 싣기: 색이 다르면 섞지 않고 따로 쌓는다(네 색을 한 통에 섞으면 탁한 회갈색이 된다)
+  load_(plate, volume, r, g, b) {
+    if (volume <= 0) return; const list = this.blade[plate ? 1 : 0];
+    for (let i = list.length - 1; i >= 0 && i >= list.length - 4; i--) { const c = list[i]; if (Math.abs(c.r - r) + Math.abs(c.g - g) + Math.abs(c.b - b) < 0.06) { c.v += volume; if (i !== list.length - 1) { list.splice(i, 1); list.push(c); } return; } }
+    list.push({ v: volume, r, g, b }); if (list.length > 24) { const old = list.shift(); list[0].v += old.v; }
+  }
+  carry(v, volume) { this.load_(v >= this.surf.nCake, volume, this.K[v * 3], this.K[v * 3 + 1], this.K[v * 3 + 2]); }
+  // 칼날에서 내려놓기: 방금 긁은 색부터 → 원래 있던 자리 근처에 남는다
+  unload(side, v, volume) {
+    const list = this.blade[side];
+    while (volume > 1e-10 && list.length) { const c = list[list.length - 1], t = Math.min(volume, c.v); this.add(v, t, c.r, c.g, c.b); c.v -= t; volume -= t; if (c.v <= 1e-10) list.pop(); }
+  }
+  // list 의 정점들을 upto 두께까지 채운다(실린 양의 share 만큼만 사용)
+  fill(side, list, upto, share = 1) {
+    const { area } = this.surf, C = this.C, have = side ? this.pload : this.load; if (have <= 1e-7) return false;
+    let need = 0; for (const v of list) need += Math.max(0, upto - C[v]) * area[v]; if (need <= 1e-7) return false;
+    const f = Math.min(need, have * share) / need; for (const v of list) if (C[v] < upto) this.unload(side, v, (upto - C[v]) * f * area[v]);
+    return true;
+  }
 
-  // 질량 더하기(보존): 덮을 수 없는 셀(빵 밖)에 닿으면 중심 쪽으로 이동시켜 놓는다
-  splat(arr, x, z, m, drop = false) {
-    let gx = gi(x), gz = gi(z), i = Math.floor(gx), j = Math.floor(gz);
-    if (drop && !(i >= 0 && j >= 0 && i < N && j < N && this.cover[j * N + i])) return;                    // 흘러내려 사라지는 크림: 윗면 밖은 그냥 버린다(한 점에 몰리지 않음)
-    for (let k = 0; k < 40 && !(i >= 0 && j >= 0 && i < N && j < N && this.cover[j * N + i]); k++) { x += (this.cen[0] - x) * 0.12; z += (this.cen[1] - z) * 0.12; gx = gi(x); gz = gi(z); i = Math.floor(gx); j = Math.floor(gz); }
-    const fx = gx - i, fz = gz - j, put = (a, b, w) => { if (a >= 0 && b >= 0 && a < N && b < N) { const p = b * N + a; if (this.cover[p]) arr[p] += m * w; else if (!drop) { let best = -1, bd = 1e9; for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const ii = a + di, jj = b + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue; const q = jj * N + ii; if (this.cover[q] && di * di + dj * dj < bd) { bd = di * di + dj * dj; best = q; } } arr[best >= 0 ? best : Math.round(clamp(gi(this.cen[1]), 0, N - 1)) * N + Math.round(clamp(gi(this.cen[0]), 0, N - 1))] += m * w; } } };       // 빵 밖으로 나가는 크림은 가장 가까운 윗면 셀에 얹는다(한 점에 몰리지 않게)
-    put(i, j, (1 - fx) * (1 - fz)); put(i + 1, j, fx * (1 - fz)); put(i, j + 1, (1 - fx) * fz); put(i + 1, j + 1, fx * fz);
+  // 헤드가 닿는 곳인가: 접촉점 p, 표면 법선 n, 칼날 축 a. 점 q 와 그 점의 법선
+  touches(px, py, pz, n, a, qx, qy, qz, mx, my, mz) {
+    const rx = qx - px, ry = qy - py, rz = qz - pz, h = rx * n.x + ry * n.y + rz * n.z; if (Math.abs(h) > BLADE_DEPTH || mx * n.x + my * n.y + mz * n.z < 0.2) return false;
+    const u = rx * a.x + ry * a.y + rz * a.z, c = clamp(u, BLADE_U0, BLADE_U1), dx = rx - n.x * h - a.x * c, dy = ry - n.y * h - a.y * c, dz = rz - n.z * h - a.z * c;
+    return dx * dx + dy * dy + dz * dz <= BLADE_HALF * BLADE_HALF;
   }
-  disc(x, z, R, total, drop = false) {
-    const ri = Math.ceil(R / PX) + 1, ci = Math.round(gi(x)), cj = Math.round(gi(z)), list = []; let sw = 0;
-    for (let j = cj - ri; j <= cj + ri; j++) for (let i = ci - ri; i <= ci + ri; i++) { if (i < 0 || j < 0 || i >= N || j >= N) continue; const d = Math.hypot(cx(i) - x, cx(j) - z) / R; if (d >= 1) continue; const w = 1 - d * d; list.push([i, j, w]); sw += w; }
-    if (sw <= 0) { this.splat(this.C, x, z, total, drop); } else for (const [i, j, w] of list) this.splat(this.C, cx(i), cx(j), total * w / sw, drop);
-    this.dirty = true;
+
+  // ── 짜 놓은 크림 → 표면 기준 좌표. mesh.geometry.userData: orig(원래 정점), ref(아래 표면점·높이), vol(부피) ──
+  prepare(geo) {
+    const U = geo.userData; if (U.ref && U.ref.version === this.version) return U.ref;
+    const s = this.surf, O = U.orig, m = O.length / 3, ref = { version: this.version, aP: new Float32Array(m * 3), aN: new Float32Array(m * 3), tri: new Int32Array(m), b: new Float32Array(m * 3), h: new Float32Array(m), sum: 0, vol: 0, box: new THREE.Box3() };
+    const n = [0, 0, 0]; let hint = 0.12, lx = 0, ly = 0, lz = 0;
+    for (let v = 0; v < m; v++) {
+      const x = O[v * 3], y = O[v * 3 + 1], z = O[v * 3 + 2], c = s.closest(x, y, z, v ? hint + Math.hypot(x - lx, y - ly, z - lz) : 0.12); hint = c.d; lx = x; ly = y; lz = z;
+      ref.aP.set([c.x, c.y, c.z], v * 3); ref.tri[v] = c.tri; ref.b.set(c.b, v * 3); s.normalAt(c.tri, c.b, n); ref.aN.set(n, v * 3);
+      const h = Math.max(0, (x - c.x) * n[0] + (y - c.y) * n[1] + (z - c.z) * n[2]); ref.h[v] = h; ref.sum += h; ref.box.expandByPoint(_v.set(c.x, c.y, c.z));
+    }
+    const I = U.index; let vol = 0;
+    for (let i = 0; i < I.length; i += 3) { const a = I[i] * 3, b = I[i + 1] * 3, c = I[i + 2] * 3; vol += O[a] * (O[b + 1] * O[c + 2] - O[b + 2] * O[c + 1]) - O[a + 1] * (O[b] * O[c + 2] - O[b + 2] * O[c]) + O[a + 2] * (O[b] * O[c + 1] - O[b + 1] * O[c]); }
+    ref.vol = Math.abs(vol / 6) * 0.8;                                       // 겹친 속살 몫은 빼고
+    return U.ref = ref;
   }
-  // 옆면(가파른 칸): 위에서 본 높이로는 크림 모양을 옮길 수 없는 곳
-  steep(p) { const { base, cover } = this; for (const q of [p - 1, p + 1, p - N, p + N]) if (q < 0 || q >= this.n || !cover[q] || base[p] - base[q] > 0.05) return true; return false; }
-  // 짜 놓은 크림 메시 → 칸별 "윗면에서의 높이" (케이크 표면 기준)
-  creamHeights(pos) {
-    const h = new Map();
-    for (let v = 0; v < pos.length; v += 3) { const i = Math.round(gi(pos[v])), j = Math.round(gi(pos[v + 2])); if (i < 0 || j < 0 || i >= N || j >= N) continue; const p = j * N + i; if (!this.cover[p]) continue; const t = pos[v + 1] - this.base[p]; if (t > 0.012 && t > (h.get(p) || 0)) h.set(p, t); }
-    return h;
-  }
-  // 스패츌러 한 걸음: (px,pz) 접촉점, (ux,uz) 이동 방향, (ax,az) 칼날 축. creams = [{ h: 칸별 높이, flat: 이미 눌린 칸 }]
-  stroke(px, pz, ux, uz, ax, az, creams = []) {
-    const { C, cover } = this, al = Math.hypot(ax, az) || 1; ax /= al; az /= al;
-    const R = BLADE_U1 + BLADE_HALF + 0.12, ri = Math.ceil(R / PX) + 1, ci = Math.round(gi(px)), cj = Math.round(gi(pz)), under = [], behind = [], front = [];
-    for (let j = Math.max(0, cj - ri); j <= Math.min(N - 1, cj + ri); j++) for (let i = Math.max(0, ci - ri); i <= Math.min(N - 1, ci + ri); i++) {
-      const p = j * N + i; if (!cover[p]) continue;
-      const rx = cx(i) - px, rz = cx(j) - pz, u = rx * ax + rz * az, d = Math.hypot(rx - ax * clamp(u, BLADE_U0, BLADE_U1), rz - az * clamp(u, BLADE_U0, BLADE_U1)), fw = rx * ux + rz * uz;
-      if (d <= BLADE_HALF) { under.push(p); if (fw <= 0.04) behind.push(p); } else if (d <= BLADE_HALF + 0.09 && fw > 0) front.push(p);
+  // 한 걸음: creams = [{ e, geo, color, k }]. 닿은 표면점 위의 크림 정점만 낮추고 줄어든 부피를 그 자리에 쌓는다
+  press(creams, p, n, a, moved) {
+    let changed = false; const factor = Math.exp(-moved / PRESS_LEN), I = this.surf.index;
+    for (const cr of creams) {
+      const ref = this.prepare(cr.geo); if (ref.box.distanceToPoint(p) > 0.4 || ref.sum <= 0) continue;
+      const { aP, aN, h, tri, b } = ref, k = cr.k, col = cr.color;
+      for (let v = 0; v < h.length; v++) {
+        if (k[v] <= 0 || !this.touches(p.x, p.y, p.z, n, a, aP[v * 3], aP[v * 3 + 1], aP[v * 3 + 2], aN[v * 3], aN[v * 3 + 1], aN[v * 3 + 2])) continue;
+        const bb = [b[v * 3], b[v * 3 + 1], b[v * 3 + 2]], skin = this.thickAt(tri[v], bb);
+        let next = k[v] * factor; if (next * h[v] < Math.max(COAT * 0.7, skin * 0.8) || next < 0.04) next = 0;
+        const vol = ref.vol * h[v] * (k[v] - next) / ref.sum;
+        this.load_(tri[v] >= 0 && I[tri[v] * 3] >= this.surf.nCake, vol, col.r, col.g, col.b);      // 표면의 몇 정점에 바로 쌓지 않고 칼날에 실어, 지나가는 면에 고르게 내려놓는다
+        k[v] = next; cr.touched = changed = true;
+      }
     }
-    const free = p => !creams.some(cr => !cr.flat[p] && (cr.h.get(p) || 0) > Math.max(0.2, this.C[p] + 0.06));
-    let changed = false;
-    for (const p of under) {
-      let top = 0; for (const cr of creams) { const h = cr.h.get(p); if (h === undefined || cr.flat[p]) continue; top = Math.max(top, h); cr.flat[p] = 1; cr.touched = true; changed = true; }
-      if (top > C[p]) { const nc = Math.max(C[p], Math.min(top, TALL)); this.load += top - nc; C[p] = nc; }      // 닿은 칸의 짜 놓은 크림 → 두께층. 높은 부분(특히 가장자리)은 칼날에 실어 옮긴다
-      if (C[p] > COAT + 0.001) { const nv = Math.max(COAT, C[p] - Math.max(0.012, (C[p] - COAT) * 0.2)); this.load += C[p] - nv; C[p] = nv; changed = true; }     // 두꺼운 곳은 눌려 낮아진다
-    }
-    const fill = behind.filter(free), ahead = front.filter(free);              // 아직 눌리지 않은 크림 칸 제외(부피 보존)
-    if (this.load > 1e-4) {
-      let need = 0; for (const p of fill) need += Math.max(0, COAT - C[p]);                                     // 지나간 자리의 빈 곳을 채운다(끌어와 바르기)
-      if (need > 1e-4) { const give = Math.min(need, this.load * 0.7), f = give / need; for (const p of fill) if (C[p] < COAT) C[p] += (COAT - C[p]) * f; this.load -= give; changed = true; }
-      let room = 0; for (const p of ahead) room += Math.max(0, PILE - C[p]);                                      // 남는 크림은 칼날 앞에 얕게 밀려 쌓인다
-      if (room > 1e-4) { const give = Math.min(room, this.load * 0.45), f = give / room; for (const p of ahead) if (C[p] < PILE) C[p] += (PILE - C[p]) * f; this.load -= give; changed = true; }
-    }
-    if (changed) { this.relax(under.filter(free), 0.5, 2, free); this.relax(ahead, 0.25, 2, free); this.dirty = true; }
     return changed;
   }
-  // 이웃 칸 사이 높이차를 줄인다(질량 보존). 크림이 있는 칸끼리만 섞어 외곽이 번져 나가지 않는다
-  relax(cells, k, iters = 2, free = () => true) {
-    const { C, cover } = this;
-    for (let it = 0; it < iters; it++) for (const p of cells) { if (C[p] < 0.004) continue; for (const q of [p + 1, p + N]) { if (q >= this.n || !cover[q] || C[q] < 0.004 || !free(q)) continue; const f = (C[p] - C[q]) * k * 0.25; C[p] -= f; C[q] += f; } for (const q of [p - 1, p - N]) { if (q < 0 || !cover[q] || C[q] < 0.004 || !free(q)) continue; const f = (C[p] - C[q]) * k * 0.25; C[p] -= f; C[q] += f; } }
-  }
-  // 손을 떼면 칼날에 실려 있던 크림을 내려놓는다(버리지 않음): 마지막 위치 주변의 낮은 곳을 먼저 채우고, 그래도 남으면 이미 발린 전체에 얇게 나눠 올린다
-  settle(x, z, creams = []) {
-    const free = p => !creams.some(cr => !cr.flat[p] && (cr.h.get(p) || 0) > Math.max(0.2, this.C[p] + 0.06));
-    if (this.load <= 1e-5) { this.load = 0; return; }
-    const near = [], coated = []; let sw = 0;
-    for (let p = 0; p < this.n; p++) {
-      if (!this.cover[p] || !free(p)) continue; if (this.C[p] > 0.012) coated.push(p);
-      const d = Math.hypot(cx(p % N) - x, cx((p / N) | 0) - z) / 0.36; if (d >= 1) continue; const w = (1 - d * d) * Math.max(0, PILE - this.C[p]); near.push(p); if (w > 0) sw += w;
+  // 눌림 상태(e.k)를 짠 크림 메시에 반영. 낮아질수록 깍지 골 무늬·음영·법선도 표면을 따라 사라진다
+  applyPress(e, geo) {
+    const U = geo.userData, k = e.k;
+    if (!k && !U.pressed) return;
+    const pos = geo.attributes.position.array, col = geo.attributes.color.array, nrm = geo.attributes.normal.array, idx = geo.index.array;
+    if (!k) { pos.set(U.orig); col.set(U.col); nrm.set(U.nrm); idx.set(U.index); U.pressed = false; }
+    else {
+      const ref = this.prepare(geo), { aP, aN, tri, b } = ref, base = U.tone;
+      for (let v = 0; v < k.length; v++) {
+        const t = k[v], i = v * 3;
+        if (t >= 1) { for (let c = 0; c < 3; c++) { pos[i + c] = U.orig[i + c]; col[i + c] = U.col[i + c]; nrm[i + c] = U.nrm[i + c]; } continue; }
+        const under = t > 0 ? 0 : this.thickAt(tri[v], [b[i], b[i + 1], b[i + 2]], this.Td) * 0.5 - 0.008;
+        const flat = 1 - t * t;
+        for (let c = 0; c < 3; c++) {
+          pos[i + c] = t > 0 ? aP[i + c] + (U.orig[i + c] - aP[i + c]) * t : aP[i + c] + aN[i + c] * under;
+          col[i + c] = U.col[i + c] + (base[c] - U.col[i + c]) * flat;
+          nrm[i + c] = U.nrm[i + c] * (1 - flat) + aN[i + c] * flat;
+        }
+      }
+      for (let i = 0; i < idx.length; i += 3) {                              // 완전히 흡수된 삼각형은 그리지 않는다(표면 크림이 대신한다)
+        const a = U.index[i], b2 = U.index[i + 1], c = U.index[i + 2], gone = k[a] <= 0 && k[b2] <= 0 && k[c] <= 0;
+        idx[i] = gone ? 0 : a; idx[i + 1] = gone ? 0 : b2; idx[i + 2] = gone ? 0 : c;
+      }
+      U.pressed = true;
     }
-    if (sw > 0) { const give = Math.min(this.load, sw); for (const p of near) { const d = Math.hypot(cx(p % N) - x, cx((p / N) | 0) - z) / 0.36, w = (1 - d * d) * Math.max(0, PILE - this.C[p]); if (w > 0) this.C[p] += give * w / sw; } this.load -= give; }
-    const rest = coated.length ? coated : near; if (this.load > 1e-5 && rest.length) { const add = this.load / rest.length; for (const p of rest) this.C[p] += add; this.load = 0; }
-    this.relax(near, 0.5, 2, free); this.dirty = true;
-  }
-  // 결(범프): 진행 방향의 가는 선들 + 이전 결을 살짝 지우는 부드러운 원 (문지를수록 매끈)
-  streak(p0, p1, blade = 0.3) {
-    const g = this.bx, W = 512, u = v => (v + E) / (2 * E) * W, dx = p1.x - p0.x, dz = p1.z - p0.z, L = Math.hypot(dx, dz); if (L < 1e-5) return; const nx = -dz / L, nz = dx / L;
-    g.fillStyle = 'rgba(128,128,128,0.10)'; g.beginPath(); g.arc(u(p1.x), u(p1.z), u(blade * 0.5) - u(0), 0, 7); g.fill();
-    for (let k = -3; k <= 3; k++) { const o = k / 3 * blade * 0.42 + (Math.random() - 0.5) * 0.02; g.strokeStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.16)' : 'rgba(30,30,30,0.16)'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(u(p0.x + nx * o), u(p0.z + nz * o)); g.lineTo(u(p1.x + nx * o), u(p1.z + nz * o)); g.stroke(); }
-    this.bump.needsUpdate = true;
+    for (const at of ['position', 'color', 'normal']) geo.attributes[at].needsUpdate = true; geo.index.needsUpdate = true; geo.computeBoundingSphere(); geo.boundingBox = null;
   }
 
-  // 외곽선을 따라 값을 고르게 편다
-  smoothLoop(arr, len) {
-    const { B, tmp } = this.S, passes = B.length ? Math.min(160, Math.max(1, Math.round(2 * (len / B[0].step) ** 2))) : 0;
-    for (let p = 0; p < passes; p++) { for (let k = 0; k < B.length; k++) tmp[k] = (arr[B[k].prev] + 2 * arr[k] + arr[B[k].next]) / 4; arr.set(tmp); }
+  // 표면 크림 한 걸음: p 접촉점, n 법선, d 이동 방향(접선), a 칼날 축, moved 이동 거리
+  stroke(p, n, d, a, moved) {
+    const s = this.surf, { P, N, area } = s, C = this.C, under = [], front = [];
+    s.near(p.x, p.y, p.z, 0.4, v => {
+      const x = P[v * 3], y = P[v * 3 + 1], z = P[v * 3 + 2], fw = (x - p.x) * d.x + (y - p.y) * d.y + (z - p.z) * d.z;
+      if (this.touches(p.x, p.y, p.z, n, a, x, y, z, N[v * 3], N[v * 3 + 1], N[v * 3 + 2])) under.push(v);
+      else if (fw > 0 && this.touches(p.x + d.x * 0.09, p.y + d.y * 0.09, p.z + d.z * 0.09, n, a, x, y, z, N[v * 3], N[v * 3 + 1], N[v * 3 + 2])) front.push(v);
+    });
+    let changed = false;
+    // 칼날은 닿은 면을 한 높이로 고른다: 그보다 두꺼운 곳은 깎아 싣고, 얇은 곳은 아래에서 채운다
+    let vol = 0, A = 0; for (const v of under) if (C[v] > 0.004) { vol += C[v] * area[v]; A += area[v]; }
+    const level = clamp(A ? vol / A : 0, COAT, LEVEL_MAX), rate = 1 - Math.exp(-moved / 0.07);
+    for (const v of under) {
+      if (C[v] <= level + 0.001) continue; const t = Math.max(Math.max(0, C[v] - MAXT), (C[v] - level) * rate); this.carry(v, t * area[v]); C[v] -= t; changed = true;
+    }
+    const give = (all, upto, share) => { for (const side of [0, 1]) if (this.fill(side, all.filter(v => (v >= s.nCake) === !!side), upto, share)) changed = true; };
+    give(under, level, 1); give(front, PILE, 0.3);                                // 지나가는 면을 기준 높이까지 채우고, 남는 것은 칼날 앞에 얕게 밀린다
+    const zone = under.concat(front);
+    if (zone.some(v => C[v] > 0.003)) { this.fillGaps(under); this.relax(zone, 10); this.dirty = true; }
+    return changed;
   }
-  // 매 프레임(변경 시): 정점 높이(케이크 곡면 + 두께) + 알파
-  flush() {
-    if (!this.dirty || !this.S) return; this.dirty = false; this.rev++;
-    const C = this.blurC(), { nv, P, N: Nn, index, B, dist, sa, sb, st, alpha, reach, coat } = this.S;      // 표시용 두께 = 약하게 블러한 두께
-    const at = (x, z) => { const gx = clamp(gi(x), 0, N - 1.001), gz = clamp(gi(z), 0, N - 1.001), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, p = j * N + i; return C[p] * (1 - fx) * (1 - fz) + C[p + 1] * fx * (1 - fz) + C[p + N] * (1 - fx) * fz + C[p + N + 1] * fx * fz; };
-    // 외곽선 각 지점: 바로 안쪽(옆면 위)의 크림 양 → 옆면을 따라 바닥까지 내려올지(reach)와 옆면 코팅 두께(coat)
-    for (let k = 0; k < B.length; k++) { const b = B[k]; let sum = 0; for (const d of [0.11, 0.16, 0.21]) sum += at(b.x + b.ix * d, b.z + b.iz * d); coat[k] = sum / 3; reach[k] = ss(0.004, 0.016, coat[k]); coat[k] = clamp(coat[k], 0.014, 0.03); }
-    this.smoothLoop(reach, 0.09); for (let k = 0; k < B.length; k++) reach[k] = ss(0.2, 0.7, reach[k]); this.smoothLoop(reach, 0.07); this.smoothLoop(coat, 0.16);
-    const geo = this.geo, pos = geo.attributes.position.array, col = geo.attributes.color.array;
-    for (let v = 0; v < nv; v++) {
-      const x = P[v * 3], z = P[v * 3 + 2], c = at(x, z), d = dist[v], k = sa[v];
-      let f = (c - 0.011) / 0.0035, t = c;
-      if (k >= 0 && d < WB * 1.6) {
-        const r = reach[k] + (reach[sb[v]] - reach[k]) * st[v], ct = coat[k] + (coat[sb[v]] - coat[k]) * st[v];
-        const rim = Math.min((d - WB * 1.25 * (1 - r)) / 0.03 + 0.8, (r - 0.12) * 8), w = ss(WB, WB * 1.6, d);        // 마감선: reach=1 이면 바닥까지, 줄어들수록 위에서 부드럽게 끝난다
-        f = clamp(rim, -1.5, 1.5) * (1 - w) + clamp(f, -1.5, 1.5) * w;
-        const m = ss(WB * 0.5, WB * 1.5, d); t = ct * (1 - m) + Math.min(c, 0.04 + ss(WB, WB * 2, d)) * m;              // 가장자리 두께는 일정하게(튀어나온 덩어리 없음)
+  // 크림에 둘러싸인 작은 틈: 주변에서 조금씩 끌어와 메운다(부피 보존)
+  fillGaps(cells) {
+    const { area, nStart, nList } = this.surf, C = this.C;
+    for (const v of cells) {
+      if (C[v] >= SHOW * 1.5) continue; let c = 0, total = nStart[v + 1] - nStart[v], sum = 0; for (let k = nStart[v]; k < nStart[v + 1]; k++) { const q = nList[k]; if (C[q] >= SHOW * 1.5) { c++; sum += C[q] * area[q]; } }
+      if (c < total * 0.6) continue; const need = Math.min(COAT * 0.8 - C[v], sum / area[v] * 0.25) * area[v]; if (need <= 0) continue;
+      for (let k = nStart[v]; k < nStart[v + 1]; k++) { const q = nList[k]; if (C[q] < SHOW * 1.5) continue; const take = need * C[q] * area[q] / sum; C[q] -= take / area[q]; this.add(v, take, this.K[q * 3], this.K[q * 3 + 1], this.K[q * 3 + 2]); }
+    }
+  }
+  // 이웃 정점 사이 높이차를 줄인다(부피 보존). 크림이 있는 정점끼리만 섞어 외곽이 번져 나가지 않는다
+  relax(cells, iters) {
+    const { area, nStart, nList } = this.surf, C = this.C;
+    for (let it = 0; it < iters; it++) for (const v of cells) {
+      if (C[v] < 0.003) continue;
+      for (let k = nStart[v]; k < nStart[v + 1]; k++) {
+        const q = nList[k], diff = C[v] - C[q]; if (C[q] < 0.003 || diff <= 0) continue;
+        const vol = diff * 0.12 * Math.min(area[v], area[q]); C[v] -= vol / area[v]; this.add(q, vol, this.K[v * 3], this.K[v * 3 + 1], this.K[v * 3 + 2], 0.25);      // 높이 고르기는 색을 조금만 번지게 한다(색 결이 남음)
       }
-      const a = alpha[v] = clamp(0.5 + 0.5 * f), th = 0.005 + t * (0.55 + 0.45 * ss(0.5, 0.9, a));                     // 경계로 갈수록 점점 얇게
-      pos[v * 3] = x + Nn[v * 3] * th; pos[v * 3 + 1] = Math.max(0.004, P[v * 3 + 1] + Nn[v * 3 + 1] * th); pos[v * 3 + 2] = z + Nn[v * 3 + 2] * th;
-      const deep = clamp((t - 0.03) * 1.2, 0, 0.14) / 0.14;
-      col[v * 4] = CREAM_COL.r + (DEEP_COL.r - CREAM_COL.r) * deep; col[v * 4 + 1] = CREAM_COL.g + (DEEP_COL.g - CREAM_COL.g) * deep; col[v * 4 + 2] = CREAM_COL.b + (DEEP_COL.b - CREAM_COL.b) * deep; col[v * 4 + 3] = a;
     }
+  }
+  // 손을 떼면 칼날에 실려 있던 크림을 주변의 낮은 곳, 그다음 이미 발린 면의 얇은 곳에 내려놓는다. 높이 한도를 넘는 몫은 칼날에 남아 다음 문지름에서 발린다(버리지도, 한곳에 쌓지도 않는다)
+  settle(p) {
+    if (!this.surf) return;
+    const { nCake } = this.surf, C = this.C, near = [];
+    this.surf.near(p.x, p.y, p.z, 0.3, v => { if (C[v] >= SHOW) near.push(v); });
+    for (const side of [0, 1]) {
+      this.fill(side, near.filter(v => (v >= nCake) === !!side), PILE);
+      const all = []; for (let v = side ? nCake : 0, end = side ? this.n : nCake; v < end; v++) if (C[v] >= SHOW) all.push(v);
+      this.fill(side, all, LEVEL_MAX); this.fill(side, all, MAXT);
+    }
+    this.relax(near, 3); this.dirty = true;
+  }
+
+  // 변경 시: 정점 높이(표면 + 두께) + 알파 + 색
+  flush() {
+    if (!this.dirty || !this.surf) return; this.dirty = false; this.rev++;
+    const s = this.surf, { P, N, n, nStart, nList, index } = s, C = this.C, Td = this.Td, T = this.tmp, alpha = this.alpha;
+    const smooth = (arr, iters) => { for (let it = 0; it < iters; it++) { for (let v = 0; v < n; v++) { let sum = arr[v] * 4, w = 4; for (let k = nStart[v]; k < nStart[v + 1]; k++) { sum += arr[nList[k]]; w++; } T[v] = sum / w; } arr.set(T); } };
+    Td.set(C); smooth(Td, 2); const Ta = this.Ta; Ta.set(Td); smooth(Ta, 3);                  // Td: 높이용, Ta: 경계(마감선)용
+    const geo = this.geo, pos = geo.attributes.position.array, col = geo.attributes.color.array; let m = 0, mass = 0;
+    for (let v = 0; v < n; v++) {
+      const t = Td[v], a = alpha[v] = clamp(0.5 + (Ta[v] - SHOW) / 0.006), th = 0.004 + t * (0.55 + 0.45 * ss(0.5, 0.9, a)), i = v * 3;
+      pos[i] = P[i] + N[i] * th; pos[i + 1] = Math.max(0.004, P[i + 1] + N[i + 1] * th); pos[i + 2] = P[i + 2] + N[i + 2] * th;
+      col[v * 4] = this.K[i]; col[v * 4 + 1] = this.K[i + 1]; col[v * 4 + 2] = this.K[i + 2]; col[v * 4 + 3] = a; mass += C[v] * s.area[v];
+    }
+    this.mass = mass;
+    // 아직 크림이 없는 정점은 이웃 크림 색을 따른다(경계에 바닐라색 테두리가 끼지 않게)
+    for (let v = 0; v < n; v++) { if (C[v] > 0.002) continue; let best = 0.002, q = -1; for (let k = nStart[v]; k < nStart[v + 1]; k++) if (C[nList[k]] > best) { best = C[nList[k]]; q = nList[k]; } if (q >= 0) for (let c = 0; c < 3; c++) col[v * 4 + c] = this.K[q * 3 + c]; }
     geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true;
-    // 법선은 전체 삼각형으로 계산한 뒤, 크림이 있는 삼각형만 그린다(레이캐스트도 보이는 크림만)
-    const out = geo.index.array; out.set(index); geo.computeVertexNormals();
-    this.smoothSideNormals(geo.attributes.normal.array);
-    let n = 0; for (let i = 0; i < index.length; i += 3) { const a = index[i], b = index[i + 1], c = index[i + 2]; if (alpha[a] > 0.5 || alpha[b] > 0.5 || alpha[c] > 0.5) { out[n++] = a; out[n++] = b; out[n++] = c; } }
-    geo.setDrawRange(0, n); geo.index.needsUpdate = true; geo.computeBoundingSphere(); this.recountSoft(); if (!n) this.mesh.visible = false;
+    const out = geo.index.array; out.set(index); geo.setDrawRange(0, Infinity); geo.computeVertexNormals();
+    const nr = geo.attributes.normal.array;
+    for (let i = 0; i < n * 3; i += 3) { const x = nr[i] * 0.45 + N[i] * 0.55, y = nr[i + 1] * 0.45 + N[i + 1] * 0.55, z = nr[i + 2] * 0.45 + N[i + 2] * 0.55, l = Math.hypot(x, y, z) || 1; nr[i] = x / l; nr[i + 1] = y / l; nr[i + 2] = z / l; }
+    for (let i = 0; i < index.length; i += 3) { const a = index[i], b = index[i + 1], c = index[i + 2]; if (alpha[a] > 0.5 || alpha[b] > 0.5 || alpha[c] > 0.5) { out[m++] = a; out[m++] = b; out[m++] = c; } }
+    geo.setDrawRange(0, m); geo.index.needsUpdate = true; geo.computeBoundingSphere(); this.mesh.visible = m > 0;
   }
-  // 옆면 아래쪽의 법선을 이웃끼리 섞는다: 불규칙한 삼각형 때문에 생기는 세로줄 음영 제거(형상은 그대로)
-  smoothSideNormals(n) {
-    const S = this.S, { nv, dist } = S, acc = S.acc || (S.acc = new Float32Array(nv * 3));
-    if (!S.side) { const keep = [], I = S.index; for (let i = 0; i < I.length; i += 3) if (Math.min(dist[I[i]], dist[I[i + 1]], dist[I[i + 2]]) < WB * 2.4) keep.push(I[i], I[i + 1], I[i + 2]); S.side = Uint32Array.from(keep); }      // 가장자리 띠의 삼각형만
-    const index = S.side;
-    for (let it = 0; it < 4; it++) {
-      acc.set(n);
-      for (let i = 0; i < index.length; i += 3) for (let e = 0; e < 3; e++) { const u = index[i + e], v = index[i + (e + 1) % 3]; for (let c = 0; c < 3; c++) { acc[u * 3 + c] += n[v * 3 + c]; acc[v * 3 + c] += n[u * 3 + c]; } }
-      for (let v = 0; v < nv; v++) { const k = 1 - ss(WB * 1.2, WB * 2.4, dist[v]); if (k <= 0) continue; const q = v * 3, l = Math.hypot(acc[q], acc[q + 1], acc[q + 2]) || 1; let x = n[q] + (acc[q] / l - n[q]) * k, y = n[q + 1] + (acc[q + 1] / l - n[q + 1]) * k, z = n[q + 2] + (acc[q + 2] / l - n[q + 2]) * k; const m = Math.hypot(x, y, z) || 1; n[q] = x / m; n[q + 1] = y / m; n[q + 2] = z / m; }
-    }
-  }
-  blurC() {
-    const { C, T, cover } = this, B = this.Cb || (this.Cb = new Float32Array(this.n)); T.set(C);
-    for (let pass = 0; pass < 2; pass++) { for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const p = j * N + i; B[p] = (T[p] * 4 + T[p - 1] + T[p + 1] + T[p - N] + T[p + N]) / 8; } for (let j = 1; j < N - 1; j++) for (let i = 1; i < N - 1; i++) { const p = j * N + i; T[p] = B[p]; } }
-    return T;
-  }
-  recountSoft() { let m = 0; for (let p = 0; p < this.n; p++) m += this.C[p]; this.mass = m; this.mesh.visible = m > 1e-3; }
 }
+const _v = new THREE.Vector3();

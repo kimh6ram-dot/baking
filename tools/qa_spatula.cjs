@@ -26,7 +26,7 @@ const TOUCH = process.argv[2] === 'touch', K = makeChecker(), ok = K.ok;
   // 4) 적은 양/많은 양
   const sOne = await ic(); ok(sOne.area < 1200, '적은 양은 작은 영역만 덮임 (면적 ' + sOne.area + '셀)');
   // 5) 위에 추가 꾸미기: 초코펜, 딸기, 생크림 추가
-  const cc = await ic(); await tool('choco'); await a.down(await surfScr(p, cc.cx - 0.1, cc.cz)); for (let i = 1; i <= 8; i++) await a.move(await surfScr(p, cc.cx - 0.1 + i * 0.03, cc.cz)); await a.up(); await tool('strawberry'); await a.down(await surfScr(p, cc.cx, cc.cz)); await a.up(); await p.waitForTimeout(300); await clip('4_decorated');
+  const cc = await ic(); await tool('pen'); await a.down(await surfScr(p, cc.cx - 0.1, cc.cz)); for (let i = 1; i <= 8; i++) await a.move(await surfScr(p, cc.cx - 0.1 + i * 0.03, cc.cz)); await a.up(); await tool('strawberry'); await a.down(await surfScr(p, cc.cx, cc.cz)); await a.up(); await p.waitForTimeout(300); await clip('4_decorated');
   ok(await p.evaluate(() => __game.state.dough.decor.some(e => e.kind === 'stroke' && e.pts.some(q => q.local)) && __game.state.dough.decor.some(e => e.type === 'strawberry' && e.local)), '크림 위에도 초코펜·딸기가 최상단 표면에 올라감');
   // 6) 되돌리기 / 초기화
   const nOps = await p.evaluate(() => __game.state.dough.decor.length); await p.click('#dc-undo'); await p.click('#dc-undo'); await p.waitForTimeout(300); await p.click('#dc-undo'); await p.waitForTimeout(300);

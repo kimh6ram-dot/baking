@@ -6,7 +6,7 @@ const L = require('./qa_lib.cjs'); const c = L.makeChecker();
   await p.evaluate(() => { __showcase.buildShowcaseBody(__game.ctx); __game.state.dough.decor = []; __game.goTo(6, true); }); await p.waitForTimeout(2000);
   const scr = (x, z) => p.evaluate(([x, z]) => { const g = __game, cm = g.engine.camera; cm.updateMatrixWorld(); const v = new cm.position.constructor(x, 0.5, z).project(cm), r = g.engine.canvas.getBoundingClientRect(); return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height }; }, [x, z]);
   const line = async (x0, z0, x1, z1) => { await a.down(await scr(x0, z0)); for (let i = 1; i <= 16; i++) await a.move(await scr(x0 + (x1 - x0) * i / 16, z0 + (z1 - z0) * i / 16)); await a.up(); await p.waitForTimeout(200); };
-  const pen = async id => { await p.click(`[data-tool="${id}"]`); await p.waitForTimeout(80); };
+  const pen = async id => { await p.click('[data-tool="pen"]'); await p.click(`[data-pencolor="${id}"]`); await p.waitForTimeout(80); };
   // 왼쪽 교차: 딸기 → 초코,  오른쪽 교차: 초코 → 딸기
   await pen('strawberryPen'); await line(-0.55, 0, -0.1, 0); await pen('choco'); await line(-0.32, -0.25, -0.32, 0.25); await line(0.32, -0.25, 0.32, 0.25); await pen('strawberryPen'); await line(0.1, 0, 0.55, 0);
   await p.evaluate(() => __game.world.decor.hideBag()); await p.waitForTimeout(400); await L.shot(p, 'pen_layer');

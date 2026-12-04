@@ -22,11 +22,14 @@ export const resultStage = {
   hint: () => '구경해요',
   meters: () => [], canNext: () => false, nextLabel: '',
   resetFields() {},
+  exit(ctx) { ctx.world.decor.setLit(false); },
   enter(ctx) {
     const d = ctx.state.dough;
-    ctx.engine.setView({ look: [0, 0.36, 0.05], pitch: 34, az: 0.5, fitW: Math.max(fitViewFor(d.body, 1.0) * 1.05 / 1.2, plateExtent(d) > 0 ? (plateExtent(d) + 0.35) * 2.5 : 0) });      // 약 20% 확대, 빵이 화면 중앙
+    ctx.engine.setView({ look: [0, 0.36, 0.05], pitch: plateExtent(d) > 0 ? 46 : 36, az: plateExtent(d) > 0 ? 0.25 : 0.5, fitW: Math.max(fitViewFor(d.body, 1.0) * 1.05 / 1.2, plateExtent(d) > 0 ? (plateExtent(d) + 0.3) * 2.1 : 0) });      // 약 20% 확대, 빵이 화면 중앙
     ctx.world.dough.group.rotation.y = 0; rs.down = false;
+    ctx.world.decor.setLit(true);      // 생일초를 올렸다면 불을 켠다
     ctx.onResult({ title: d.name || defaultName(d) });
+    if (ctx.forward) ctx.ui.celebrate('케이크 완성!', 'finish');
   },
   pointer: {
     down(ctx, e) {

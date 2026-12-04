@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { IcingLayer } from './icing.js';
-import { N as GRID_N, E as GRID_E, PX as GRID_PX } from '../sim/matfield.js';
+import { softDotTexture } from './textures.js';
 
 export const PENS = {
   choco: { name: '초콜릿 펜', color: '#3A2113' },
@@ -17,7 +17,11 @@ export const PENS = {
   spatula: { name: '스패츌러', color: '#C8CDD6' },
 };
 export const CREAM_R = 0.11;          // 생크림 기본 반지름 (펜 0.045 보다 훨씬 두껍다)
-export const PEN_R = 0.045;
+export const PEN_R = 0.03;
+export const PEN_SIZES = [{ id: 'thin', name: '가늘게', r: 0.016, dot: 5 }, { id: 'mid', name: '보통', r: PEN_R, dot: 10 }, { id: 'thick', name: '굵게', r: 0.05, dot: 17 }];
+export const PEN_COLORS = ['choco', 'strawberryPen', 'white', 'matchaPen'];
+export const CREAM_COLORS = [{ id: 'vanilla', name: '바닐라', color: '#FFF3DA' }, { id: 'pink', name: '딸기', color: '#FFD2DE' }, { id: 'mint', name: '민트', color: '#CDEFD8' }, { id: 'lavender', name: '라벤더', color: '#E2D5FA' }];
+const CREAM_SHADE = new THREE.Color(0.93, 0.9, 0.86);      // 별 깍지 골 부분의 음영(크림 색에 곱한다)
 export const SPRINKLE_COLORS = ['#F2678F', '#FFFFFF', '#FFD23F', '#5CC46A', '#FF9248', '#FFFFFF', '#F2678F', '#FFD23F'];   // 분홍·노랑·초록·흰색 위주의 선명한 컬러 스프링클(회색빛 가루 아님)
 export const MAX_SPRINKLE = 5000, MAX_SUGAR = 12000;
 
@@ -40,12 +44,12 @@ function smoothPath(p, iters) {            // 끝점은 고정, 3점 가중 평�
 // ───────── 생크림: 별 깍지로 짠 크림 ─────────
 //  단면 = 8개의 둥근 골(별 모양), 경로를 따라 나선형으로 비틀려 세로 굴곡이 생긴다. 두께는 점마다 달라지고 끝은 뾰족하게 모인다.
 const CREAM_K = 7, CREAM_M = 44;
-function starTube(C, Rr, twistPer = 1.7) {
+function starTube(C, Rr, twistPer = 1.7, tint = CREAM_COLORS[0].color) {
   const n = C.length, M = CREAM_M, T = [], Nn = [], Bn = [];
   for (let i = 0; i < n; i++) { const t = new THREE.Vector3().subVectors(C[Math.min(n - 1, i + 1)], C[Math.max(0, i - 1)]); if (t.lengthSq() < 1e-10) t.set(0, 1, 0); T.push(t.normalize()); }
   let nv = Math.abs(T[0].y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0); nv = nv.sub(T[0].clone().multiplyScalar(nv.dot(T[0]))).normalize();
   for (let i = 0; i < n; i++) { nv = nv.sub(T[i].clone().multiplyScalar(nv.dot(T[i]))); if (nv.lengthSq() < 1e-8) nv.set(1, 0, 0); nv.normalize(); Nn.push(nv.clone()); Bn.push(new THREE.Vector3().crossVectors(T[i], nv)); }
-  const pos = new Float32Array((n * M + 2) * 3), col = new Float32Array((n * M + 2) * 3), cHi = new THREE.Color('#FFF3DA'), cLo = new THREE.Color('#F7E8CB'), cc = new THREE.Color(); let s = 0;
+  const pos = new Float32Array((n * M + 2) * 3), col = new Float32Array((n * M + 2) * 3), cHi = new THREE.Color(tint), cLo = cHi.clone().multiply(CREAM_SHADE), cc = new THREE.Color(); let s = 0;
   for (let i = 0; i < n; i++) {
     if (i) s += C[i].distanceTo(C[i - 1]);
     for (let j = 0; j < M; j++) {
@@ -54,7 +58,7 @@ function starTube(C, Rr, twistPer = 1.7) {
       cc.copy(cLo).lerp(cHi, 0.5 + 0.5 * rib); col[o] = cc.r; col[o + 1] = cc.g; col[o + 2] = cc.b;
     }
   }
-  const a0 = n * M, a1 = n * M + 1; pos.set([C[0].x - T[0].x * Rr[0] * 0.15, C[0].y - T[0].y * Rr[0] * 0.15, C[0].z - T[0].z * Rr[0] * 0.15], a0 * 3); pos.set([C[n - 1].x, C[n - 1].y, C[n - 1].z], a1 * 3); col.set([0.97, 0.93, 0.85], a0 * 3); col.set([1, 0.97, 0.9], a1 * 3);
+  const a0 = n * M, a1 = n * M + 1; pos.set([C[0].x - T[0].x * Rr[0] * 0.15, C[0].y - T[0].y * Rr[0] * 0.15, C[0].z - T[0].z * Rr[0] * 0.15], a0 * 3); pos.set([C[n - 1].x, C[n - 1].y, C[n - 1].z], a1 * 3); cc.copy(cLo).toArray(col, a0 * 3); cc.copy(cHi).toArray(col, a1 * 3);
   const idx = [];
   for (let i = 0; i < n - 1; i++) for (let j = 0; j < M; j++) { const a = i * M + j, b = i * M + (j + 1) % M, c2 = (i + 1) * M + j, e = (i + 1) * M + (j + 1) % M; idx.push(a, b, c2, b, e, c2); }
   for (let j = 0; j < M; j++) { idx.push(a0, (j + 1) % M, j); idx.push(a1, (n - 1) * M + j, (n - 1) * M + (j + 1) % M); }
@@ -63,25 +67,35 @@ function starTube(C, Rr, twistPer = 1.7) {
 let _creamMat = null;
 const creamMat = () => _creamMat || (_creamMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.55, emissive: '#3b2f1d', emissiveIntensity: 0.2 }));
 // 한 번 누르기/길게 누르기: 위로 쌓이며 층이 겹치고 끝이 뾰족한 도폴(소용돌이 모양). k 가 클수록(오래 누를수록) 높고 풍성하다.
-function creamDollop(p, nrm, k) {
-  const R = CREAM_R * (1.3 + 0.45 * (k - 1)), H = CREAM_R * (1.45 + 2.3 * (k - 1)), steps = 26, C = [], Rr = [], up = nrm.clone().normalize(), side = new THREE.Vector3(1, 0, 0).sub(up.clone().multiplyScalar(up.x)).normalize();
+//  밑면(첫 단면)은 접촉점 높이에서 시작한다. 실제 표면 굴곡에 맞춰 붙이는 것은 buildCream 의 drape 가 한다
+export const dollopHeight = k => CREAM_R * (1.45 + 2.3 * (k - 1));
+function creamDollop(p, nrm, k, tint) {
+  const R = CREAM_R * (1.3 + 0.45 * (k - 1)), H = dollopHeight(k), steps = 26, C = [], Rr = [], up = nrm.clone().normalize(), side = new THREE.Vector3(1, 0, 0).sub(up.clone().multiplyScalar(up.x)).normalize();
+  for (const [f, y] of [[0.28, -0.0115], [0.55, -0.0105], [0.8, -0.0095]]) { C.push(p.clone().addScaledVector(up, y)); Rr.push(R * f); }      // 밑면 안쪽 고리: 오목한 곳에서도 가운데가 뜨지 않게
   for (let j = 0; j <= steps; j++) {
     const t = j / steps, tip = Math.max(0, (t - 0.7) / 0.3), bulge = 1 + 0.16 * Math.sin(Math.min(1, t / 0.5) * Math.PI);        // 통통하게 부푼 몸통(아래 70%) + 위 30% 에서만 둥글게 모이는 끝
-    C.push(p.clone().addScaledVector(up, R * 0.4 + H * t).addScaledVector(side, R * 0.22 * tip * tip));
+    C.push(p.clone().addScaledVector(up, H * t - 0.008).addScaledVector(side, R * 0.22 * tip * tip));
     Rr.push(Math.max(0.025, R * bulge * (1 - 0.1 * t) * (1 - 0.86 * Math.pow(tip, 1.3)) * (1 + 0.045 * Math.sin(t * 13))));       // 층이 살짝 겹친 부드러운 단
   }
-  return starTube(C, Rr, 1.5);
+  const geo = starTube(C, Rr, 1.5, tint), at = { p, n: up, band: 0.12 };
+  geo.userData.anchor = () => at; return geo;
 }
 // 드래그: 경로를 따라 두께(k)가 달라지는 별 단면 튜브. 끝은 위로 말리며 뾰족하게 모인다.
-function creamRibbon(pts) {
-  const raw = pts.map(q => ({ p: new THREE.Vector3(...q.p), n: new THREE.Vector3(...q.n), k: q.k })), step = 0.03, S = [raw[0]]; let acc = 0;
-  for (let i = 1; i < raw.length; i++) { let a = S[S.length - 1], seg = a.p.distanceTo(raw[i].p); while (acc + seg >= step) { const t = (step - acc) / seg; a = { p: a.p.clone().lerp(raw[i].p, t), n: a.n.clone().lerp(raw[i].n, t).normalize(), k: a.k + (raw[i].k - a.k) * t }; S.push(a); seg = a.p.distanceTo(raw[i].p); acc = 0; } acc += seg; }
+function creamRibbon(pts, tint, onSurface) {
+  const raw = pts.map(q => ({ p: new THREE.Vector3(...q.p), n: new THREE.Vector3(...q.n), k: q.k, on: q.on })), step = 0.03, S = [raw[0]]; let acc = 0;
+  for (let i = 1; i < raw.length; i++) { let a = S[S.length - 1], seg = a.p.distanceTo(raw[i].p); while (acc + seg >= step) { const t = (step - acc) / seg; a = { p: a.p.clone().lerp(raw[i].p, t), n: a.n.clone().lerp(raw[i].n, t).normalize(), k: a.k + (raw[i].k - a.k) * t, on: a.on && raw[i].on }; S.push(a); seg = a.p.distanceTo(raw[i].p); acc = 0; } acc += seg; }
   const last = raw[raw.length - 1]; if (S[S.length - 1].p.distanceTo(last.p) > step * 0.3) S.push(last);
-  let C = S.map(q => q.p.clone().addScaledVector(q.n, CREAM_R * q.k * 0.5)); const Rr = S.map(q => CREAM_R * q.k);
+  if (onSurface) for (let i = 0; i < S.length; i++) if (!S[i].on) S[i] = { ...S[i], p: onSurface(S[i].p) };      // 점 사이를 직선으로 이은 곳도 실제 표면 위로
+  let C = S.map(q => q.p.clone().addScaledVector(q.n, CREAM_R * q.k * 0.6)); const Rr = S.map(q => CREAM_R * q.k), A = S.slice();
   for (let it = 0; it < 2; it++) C = C.map((c, i) => (i && i < C.length - 1) ? C[i - 1].clone().add(C[i + 1]).addScaledVector(c, 2).multiplyScalar(0.25) : c);
   const m = C.length, dir = C[m - 1].clone().sub(C[Math.max(0, m - 3)]).normalize(), nl = S[m - 1].n, rl = Rr[m - 1];
-  for (const [f, rf, lift] of [[0.45, 0.82, 0.22], [0.9, 0.52, 0.5], [1.15, 0.2, 0.7]]) { C.push(C[m - 1].clone().addScaledVector(dir, rl * f * 0.6).addScaledVector(nl, rl * lift)); Rr.push(rl * rf); }     // 끝: 뾰족하게
-  return starTube(C, Rr, 1.7);
+  for (const [f, rf, lift] of [[0.45, 0.82, 0.12], [0.9, 0.52, 0.28], [1.15, 0.2, 0.42]]) { C.push(C[m - 1].clone().addScaledVector(dir, rl * f * 0.6).addScaledVector(nl, rl * lift)); Rr.push(rl * rf); A.push(S[m - 1]); }     // 끝: 뾰족하게
+  const d0 = C[Math.min(2, C.length - 1)].clone().sub(C[0]); d0.addScaledVector(S[0].n, -d0.dot(S[0].n)).normalize();
+  const r0 = Rr[0], n0 = S[0].n;
+  for (const [f, rf] of [[0.45, 0.82], [0.75, 0.38]]) { C.unshift(S[0].p.clone().addScaledVector(n0, r0 * rf * 0.6).addScaledVector(d0, -r0 * f)); Rr.unshift(r0 * rf); A.unshift(S[0]); }      // 시작: 표면에 닿는 둥근 코(잘린 단면이 뜨지 않게)
+  const geo = starTube(C, Rr, 1.7, tint);
+  geo.userData.anchor = v => { const i = v >= C.length * CREAM_M ? (v === C.length * CREAM_M ? 0 : C.length - 1) : (v / CREAM_M) | 0; return { p: A[i].p, n: A[i].n, band: Rr[i] * 0.6, skip: A[i].on }; };
+  return geo;
 }
 
 let uid = 1;
@@ -126,14 +140,57 @@ function blueberryGeo() {
   return mergeGeometries(parts);
 }
 
+// 생일초: 비스듬한 줄무늬 몸통 + 심지 (색 3가지). 불꽃은 별도 메시로 완성 화면에서만 켠다
+function candleGeo(stripe) {
+  const H = 0.34, body = plain(new THREE.CylinderGeometry(0.034, 0.034, H, 14, 28)); body.translate(0, H / 2, 0);
+  const p = body.attributes.position, col = new Float32Array(p.count * 3), a = new THREE.Color(stripe), w = new THREE.Color('#FFF9F0');
+  for (let t = 0; t < p.count; t += 3) {      // 면 단위로 칠해 줄무늬 경계가 또렷하게
+    let x = 0, y = 0, z = 0; for (let k = 0; k < 3; k++) { x += p.getX(t + k) / 3; y += p.getY(t + k) / 3; z += p.getZ(t + k) / 3; }
+    const c = (((Math.atan2(z, x) / (2 * Math.PI) + y * 9) % 0.5) + 0.5) % 0.5 < 0.25 ? a : w; for (let k = 0; k < 3; k++) c.toArray(col, (t + k) * 3);
+  }
+  body.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const wick = new THREE.CylinderGeometry(0.006, 0.006, 0.045, 5); wick.translate(0, H + 0.02, 0);
+  const parts = [body, colorize(plain(wick), '#3A2A1E')]; parts.forEach(q => q.deleteAttribute('uv')); return mergeGeometries(parts);
+}
+const CANDLE_GEOS = ['#F2678F', '#5AB4E8', '#F4B838'].map(candleGeo);
+const FLAME_GEO = new THREE.LatheGeometry([[0, 0], [0.022, 0.012], [0.03, 0.034], [0.02, 0.066], [0.007, 0.092], [0, 0.108]].map(p => new THREE.Vector2(p[0], p[1])), 12);
+const FLAME_OUT = new THREE.MeshBasicMaterial({ color: '#FF9A1F', transparent: true, opacity: 0.92 }), FLAME_IN = new THREE.MeshBasicMaterial({ color: '#FFF3B0' });
+let _glow = null;
+function makeFlame() {
+  const g = new THREE.Group(), outer = new THREE.Mesh(FLAME_GEO, FLAME_OUT), inner = new THREE.Mesh(FLAME_GEO, FLAME_IN); inner.scale.set(0.55, 0.6, 0.55); inner.position.y = 0.006; inner.renderOrder = 7; inner.material.depthTest = false; outer.renderOrder = 6;
+  const glow = new THREE.Sprite(_glow || (_glow = new THREE.SpriteMaterial({ map: softDotTexture(), color: '#FF9A2E', transparent: true, opacity: 0.4, depthWrite: false }))); glow.scale.set(0.3, 0.3, 1); glow.position.y = 0.05; glow.raycast = () => {};
+  outer.raycast = () => {}; inner.raycast = () => {}; g.add(outer, inner, glow); g.position.y = 0.375; return g;
+}
+
 const TOPPING = {
-  strawberry: { geo: strawberryGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), lift: 0.11, tilt: [0.55, 0.95], scale: [0.9, 0.9], rest: true, sink: 0.03 },
+  candle: { geo: CANDLE_GEOS[0], mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 }), lift: 0, tilt: [0, 0], scale: [1, 1], rest: true, sink: 0.03 },
+  strawberry: { geo: strawberryGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), lift: 0.11, tilt: [0.55, 0.95], scale: [0.9, 0.9], rest: true, sink: 0.025 },
   chip: { geo: chipGeo(), mat: new THREE.MeshStandardMaterial({ color: '#3B2316', roughness: 0.4, flatShading: true }), lift: -0.01, tilt: [0, 0.3], scale: [1.1, 1.4] },
   blueberry: { geo: blueberryGeo(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), lift: 0.064, tilt: [0, 0.55], scale: [0.95, 1.12] },
 };
 export const TOPPING_KEYS = Object.keys(TOPPING);
 export const rand = (a, b) => a + Math.random() * (b - a);
-export function randomItem(type) { const t = TOPPING[type]; if (type === 'strawberry') return { yaw: 0, tilt: 0, scale: t.scale[0] }; return { yaw: rand(0, 6.283), tilt: rand(t.tilt[0], t.tilt[1]), scale: rand(t.scale[0], t.scale[1]) }; }
+export function randomItem(type) { const t = TOPPING[type]; if (type === 'candle') return { yaw: rand(0, 6.283), tilt: 0, scale: 1, ci: Math.floor(Math.random() * 3) }; if (type === 'strawberry') return { yaw: 0, tilt: 0, scale: t.scale[0] }; return { yaw: rand(0, 6.283), tilt: rand(t.tilt[0], t.tilt[1]), scale: rand(t.scale[0], t.scale[1]) }; }
+
+// 윗면 높이 격자: 메시 삼각형을 위에서 내려다본 칸마다 가장 높은 y (빈 칸 = -1)
+const H_CELL = 0.02, H_SIZE = 6, H_W = Math.round(H_SIZE / H_CELL);
+function rasterTop(meshes, top) {
+  const CELL = H_CELL, SIZE = H_SIZE, W = H_W; top.fill(-1);
+  for (const m of meshes) {
+    const A = m.geometry.attributes.position.array, I = m.geometry.index.array, count = Math.min(I.length, m.geometry.drawRange.count);
+    for (let t = 0; t < count; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = A[a], az = A[a + 2], bx = A[b], bz = A[b + 2], cx = A[c], cz = A[c + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(det) < 1e-10) continue;
+      const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) + SIZE / 2) / CELL - 0.5)), i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx, cx) + SIZE / 2) / CELL - 0.5)), j0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) + SIZE / 2) / CELL - 0.5)), j1 = Math.min(W - 1, Math.floor((Math.max(az, bz, cz) + SIZE / 2) / CELL - 0.5));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = (i + 0.5) * CELL - SIZE / 2, z = (j + 0.5) * CELL - SIZE / 2, l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det; if (l1 < -0.01 || l2 < -0.01 || l1 + l2 > 1.01) continue;
+        const y = l1 * A[a + 1] + l2 * A[b + 1] + (1 - l1 - l2) * A[c + 1]; if (y > top[j * W + i]) top[j * W + i] = y;
+      }
+    }
+  }
+  return top;
+}
+const heightAt = (top, x, z) => { const i = Math.floor((x + H_SIZE / 2) / H_CELL), j = Math.floor((z + H_SIZE / 2) / H_CELL); return i >= 0 && j >= 0 && i < H_W && j < H_W ? top[j * H_W + i] : -1; };
+const BERRY_BASE_MAX = 0.45, BERRY_LEAN_MAX = 1.15;      // 표면 기울기는 약 26°까지만, 최종 꼭지 방향은 수직에서 약 66° 이내(뒤집힘 없음)
 
 const UP = new THREE.Vector3(0, 1, 0), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.Euler(), _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 
@@ -145,7 +202,7 @@ export class DecorLayer {
     this.sugMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 5, 4), new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 1 }), MAX_SUGAR);
     for (const m of [this.sprMesh, this.sugMesh]) { m.count = 0; m.frustumCulled = false; m.castShadow = false; this.group.add(m); }
     this.sprMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPRINKLE * 3), 3);
-    this.dustSig = '';
+    this.dustSig = ''; this.lit = false; this.time = 0;
     this.bag = this.makeBag(); this.cbag = this.makeCreamBag(); this.sbag = this.makeSpatula(); this.icing = new IcingLayer(this.group);
   }
   // 아이싱 스패츌러: 길고 납작한 스테인리스 헤드(끝이 둥글다) + 어두운 나무 손잡이. 끝(원점)이 접촉점, 몸통은 +Y 방향.
@@ -184,44 +241,44 @@ export class DecorLayer {
       }
     };
     scan(this.dm.arr);
-    for (const m of targets) { if (m === this.dm.mesh || m === this.plate) continue; scan(m.geometry.attributes.position.array, m === this.icing.mesh ? this.icing.S.alpha : null); }
+    for (const m of targets) { if (m === this.dm.mesh || m === this.plate) continue; scan(m.geometry.attributes.position.array, m === this.icing.mesh ? this.icing.alpha : null); }
     need = Math.min(need, 0.85); b.h = first || need > b.h ? need : b.h + (need - b.h) * 0.3;      // 올라갈 때는 즉시(관통 방지), 내려갈 때는 부드럽게
     const origin = p.clone().addScaledVector(nn, b.h).addScaledVector(ax, -0.13);                   // 모델 원점 = 헤드 끝. 끝에서 0.13 지점의 아랫면이 접촉 기준
     const z = nn.clone().addScaledVector(ax, -nn.dot(ax)).normalize(), x = new THREE.Vector3().crossVectors(ax, z), q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, ax, z));
     b.target.copy(origin); b.qt.copy(q); b.axis = ax; b.g.position.copy(origin); if (first) b.g.quaternion.copy(q); else b.g.quaternion.slerp(q, 0.5);
     b.shown = true; b.g.visible = true; return ax;
   }
-  // ── 짜 놓은 크림의 눌림: e.flat 에 표시된 칸의 정점만 두께층 바로 아래로 내린다(나머지는 원래 모양 그대로) ──
+  // ── 짜 놓은 크림의 눌림: 상태는 e.k(정점별), 계산은 icing 이 표면 기준으로 한다 ──
   creamStates(entries) {
     const out = [];
     for (const e of entries) {
-      if (e.kind !== 'cream' || e.surf === 'plate' || e.absorbedBy) continue; const rec = this.map.get(e.id); if (!rec) continue; const geo = rec.obj.children[0].geometry;
-      out.push({ e, h: this.icing.creamHeights(geo.userData.orig), flat: e.flat ? { ...e.flat } : {}, touched: false });
+      if (e.kind !== 'cream' || e.absorbedBy) continue; const rec = this.map.get(e.id); if (!rec) continue; const geo = rec.obj.children[0].geometry;
+      out.push({ e, geo, color: new THREE.Color(e.color || CREAM_COLORS[0].color), k: e.k ? e.k.slice() : new Float32Array(geo.attributes.position.count).fill(1), touched: false });
     }
     return out;
   }
-  pressCream(e, mesh) {
-    const geo = mesh.geometry, pos = geo.attributes.position.array, orig = geo.userData.orig, ic = this.icing; if (!orig) return;
-    if (!e.flat && !geo.userData.pressed) return;
-    let changed = false;                                                          // 실제로 달라진 경우에만 GPU 로 다시 올린다
-    const down = geo.userData.down || (geo.userData.down = new Uint8Array(pos.length / 3));
-    for (let v = 0; v < pos.length; v += 3) {
-      let y = orig[v + 1]; down[v / 3] = 0;
-      if (e.flat) { const i = Math.round((orig[v] + GRID_E) / GRID_PX - 0.5), j = Math.round((orig[v + 2] + GRID_E) / GRID_PX - 0.5), p = j * GRID_N + i; if (e.flat[p] && ic.steep(p)) down[v / 3] = 2; else if (e.flat[p]) { down[v / 3] = 1; const c = ic.C[p], top = ic.base[p] + (c > 0.012 ? c - 0.01 : -0.03); if (y > top) y = Math.fround(top); } }
-      if (pos[v + 1] !== y) { pos[v + 1] = y; changed = true; }
-    }
-    // 완전히 눌린 삼각형은 펴 바른 면이 대신한다 → 그리지 않는다(윗면·아랫면이 겹쳐 납작해지며 검게 보이던 조각 제거)
-    if (geo.index) {
-      const I = geo.index.array, O = geo.userData.index || (geo.userData.index = I.slice());
-      for (let i = 0; i < O.length; i += 3) {
-        const gone = (down[O[i]] && down[O[i + 1]] && down[O[i + 2]]) || down[O[i]] === 2 || down[O[i + 1]] === 2 || down[O[i + 2]] === 2,      // 옆면에서 눌린 크림은 펴 바른 면에 흡수(아래로 늘어지지 않게)
-           a = gone ? 0 : O[i], b = gone ? 0 : O[i + 1], c = gone ? 0 : O[i + 2];
-        if (I[i] !== a || I[i + 1] !== b || I[i + 2] !== c) { I[i] = a; I[i + 1] = b; I[i + 2] = c; changed = true; geo.index.needsUpdate = true; }
+  applyPress(entries) { for (const e of entries) { if (e.kind !== 'cream') continue; const rec = this.map.get(e.id); if (rec) this.icing.applyPress(e, rec.obj.children[0].geometry); } }
+  // 짠 크림의 밑면을 실제 표면(케이크·판 + 펴 바른 크림)에 붙인다: 정점마다 기준점의 법선 방향 아래에 있는 표면 높이만큼 내리거나 올린다
+  //  (낮은 정점일수록 표면을 따르고, 위쪽 모양과 볼륨은 그대로). 다른 짠 크림 위에 짠 것(e.on)은 시작점 그대로 둔다
+  drape(geo, sit = null) {
+    const ic = this.icing, s = ic.surf, pos = geo.attributes.position.array, anchor = geo.userData.anchor, LIFT = 0.45;
+    for (let v = 0; v < pos.length / 3; v++) {
+      const { p, n, band, skip } = anchor(v); if (skip) continue; const i = v * 3, rx = pos[i] - p.x, ry = pos[i + 1] - p.y, rz = pos[i + 2] - p.z, h = rx * n.x + ry * n.y + rz * n.z;
+      if (h >= band) continue;
+      const lx = pos[i] - n.x * h, ly = pos[i + 1] - n.y * h, lz = pos[i + 2] - n.z * h;
+      let d;                                                                                  // 기준 접평면에서 본 표면 높이
+      if (sit) d = sit(lx - p.x, ly - p.y, lz - p.z);
+      else {
+        const hit = s.ray(lx + n.x * LIFT, ly + n.y * LIFT, lz + n.z * LIFT, -n.x, -n.y, -n.z, LIFT + 0.4); if (!hit) continue;
+        d = LIFT - hit.t + ic.thickAt(hit.tri, [1 - hit.u - hit.v, hit.u, hit.v]);
       }
+      const t = Math.min(1, Math.max(0, h / band)), w = 1 - t * t * (3 - 2 * t);
+      const to = h <= 0.012 ? d - 0.008 : Math.max(d - 0.008, h + d * w);
+      pos[i] += n.x * (to - h); pos[i + 1] += n.y * (to - h); pos[i + 2] += n.z * (to - h);
+      if (pos[i + 1] < 0.002) pos[i + 1] = 0.002;
     }
-    geo.userData.pressed = !!e.flat; if (!changed) return; geo.attributes.position.needsUpdate = true; geo.computeBoundingSphere();      // 법선은 짜 놓은 원래 값을 유지(눌린 면의 법선이 상쇄되어 검게 보이는 것 방지)
+    geo.computeVertexNormals();
   }
-  applyPress(entries) { for (const e of entries) { if (e.kind !== 'cream') continue; const rec = this.map.get(e.id); if (rec) this.pressCream(e, rec.obj.children[0]); } }
   // 생크림 짤주머니: 아이보리 주머니 + 은색 별 모양 깍지 (끝이 접촉점)
   makeCreamBag() {
     const g = new THREE.Group(); g.visible = false;
@@ -262,7 +319,9 @@ export class DecorLayer {
     const axis = this.bagAxis(p, n, cam); b.qt.setFromUnitVectors(UP, axis); if (!b.shown) { b.g.position.copy(b.target); b.g.quaternion.copy(b.qt); b.shown = true; b.g.visible = true; }
   }
   hideBag() { for (const b of [this.bag, this.cbag, this.sbag]) { b.shown = false; b.g.visible = false; } }
-  update(dt) { this.icing.flush(); if (this.pressRev !== this.icing.rev && this.entries) { this.pressRev = this.icing.rev; this.applyPress(this.entries); } for (const b of [this.bag, this.cbag, this.sbag]) if (b.shown) { b.g.position.lerp(b.target, 1 - Math.exp(-30 * dt)); b.g.quaternion.slerp(b.qt, 1 - Math.exp(-14 * dt)); } }
+  update(dt) { this.time += dt; if (this.lit) for (const [id, rec] of this.map) { const f = rec.obj.userData.flame; if (!f) continue; const k = Math.sin(this.time * 13 + id) * 0.07 + Math.sin(this.time * 7.3 + id * 2) * 0.05; f.scale.set(1 - k * 0.5, 1 + k, 1 - k * 0.5); f.rotation.z = Math.sin(this.time * 5.1 + id) * 0.07; } this.icing.flush(); if (this.pressRev !== this.icing.rev && this.entries) { this.pressRev = this.icing.rev; this.applyPress(this.entries); } for (const b of [this.bag, this.cbag, this.sbag]) if (b.shown) { b.g.position.lerp(b.target, 1 - Math.exp(-30 * dt)); b.g.quaternion.slerp(b.qt, 1 - Math.exp(-14 * dt)); } }
+  // 완성 화면: 생일초에 불을 켠다
+  setLit(on) { this.lit = on; for (const rec of this.map.values()) if (rec.obj.userData.flame) rec.obj.userData.flame.visible = on; }
   // 생크림 위에 다시 짜거나 토핑을 올릴 수 있도록, 크림 메시도 레이캐스트 대상
   creamMeshes(exId = -1) { const out = []; for (const [id, rec] of this.map) if (rec.cream && id !== exId) rec.obj.traverse(o => { if (o.isMesh) out.push(o); }); if (this.icing.mesh.visible) out.push(this.icing.mesh); return out; }       // 펴 바른 크림 면도 레이캐스트 대상(그 위에 짜기·토핑·펜)
   // 히트 → 위치/법선(로컬). 빵 표면이면 삼각형 바인딩(정확한 부드러운 법선), 크림이면 히트 지점/면 법선.
@@ -274,9 +333,8 @@ export class DecorLayer {
     const p = this.dm.group.worldToLocal(hit.point.clone()), n = hit.face.normal.clone().normalize(); return { bind: null, p, n, onCream: true };
   }
 
-  undoIcing(e, decor) { if (e.flatBefore) for (const x of decor) if (x.id in e.flatBefore) { if (e.flatBefore[x.id]) x.flat = { ...e.flatBefore[x.id] }; else delete x.flat; }      // 눌린 짜 놓은 크림 모양 복원
-    if (e.smear) for (const x of decor) if (e.smear[x.id]) { x.pts = JSON.parse(JSON.stringify(e.smear[x.id])); x.ver = (x.ver || 0) + 1; }      // 판 위 크림을 밀어 편 것도 되돌린다
-    this.icing.restore(e.before); for (const x of decor) if (x.absorbedBy === e.id) { delete x.absorbedBy; x.ver = (x.ver || 0) + 1; } }      // 펴 바르기 되돌리기: 두께·결 복원 + 흡수했던 크림 되살리기
+  undoIcing(e, decor) { if (e.kBefore) for (const x of decor) if (x.id in e.kBefore) { if (e.kBefore[x.id]) x.k = e.kBefore[x.id].slice(); else delete x.k; }      // 눌린 짜 놓은 크림 모양 복원
+    this.icing.restore(e.before); this.icing.flush(); this.applyPress(decor); }      // 펴 바르기 되돌리기: 두께·색 복원
   // 레이캐스트 히트 → 표면 삼각형 바인딩
   bindHit(hit) {
     const A = this.dm.arr, f = hit.face, loc = this.dm.group.worldToLocal(hit.point.clone());
@@ -296,35 +354,60 @@ export class DecorLayer {
   }
 
   penMat(color) { return this.penMats[color] || (this.penMats[color] = new THREE.MeshStandardMaterial({ color, roughness: 0.32 })); }
+  // 선이 겹치는 곳에서 위에 보이도록: 초콜릿은 딸기 선보다 항상 위, 나머지는 나중에 그린 선이 위. 아래 선의 윗면 높이를 점마다 구한다
+  underStrokes(e) {
+    const out = [], pink = PENS.strawberryPen.color, choco = PENS.choco.color;
+    let earlier = true;
+    for (const o of this.entries || []) {
+      if (o === e) { earlier = false; continue; }
+      if (o.kind !== 'stroke' || o.color === e.color) continue;
+      if (e.color === pink ? !(earlier && o.color !== choco) : !(earlier || (e.color === choco && o.color === pink))) continue;
+      const top = (this.map.get(o.id) || {}).obj, lifts = top && top.userData.lifts;
+      o.pts.forEach((b, i) => { const s = this.surface(b); out.push({ x: s.p.x, y: s.p.y, z: s.p.z, r: o.r, top: (lifts && lifts[i] !== undefined ? lifts[i] : o.r * 0.5) + o.r }); });
+    }
+    return out;
+  }
   buildStroke(e) {
     const g = new THREE.Group(), mat = this.penMat(e.color), r = e.r;
     const pts = [];
-    const lift = e.color === PENS.choco.color ? 1.2 : 0.5;      // 초콜릿 펜은 한 층 위: 그린 순서와 상관없이 딸기 펜 위에 보인다
-    for (const b of e.pts) { const s = this.surface(b); const p = s.p.clone().addScaledVector(s.n, r * lift); if (!pts.length || pts[pts.length - 1].distanceTo(p) > 1e-4) pts.push(p); }
+    const base = r * (e.color === PENS.choco.color ? 0.9 : 0.5), under = this.underStrokes(e), lifts = g.userData.lifts = [];
+    for (const b of e.pts) { const s = this.surface(b); let h = base; for (const u of under) { const dx = u.x - s.p.x, dy = u.y - s.p.y, dz = u.z - s.p.z, reach = u.r + r * 0.5; if (dx * dx + dy * dy + dz * dz < reach * reach) h = Math.max(h, u.top - r * 0.35); } lifts.push(h); const p = s.p.clone().addScaledVector(s.n, h); if (!pts.length || pts[pts.length - 1].distanceTo(p) > 1e-4) pts.push(p); }
     const cap = p => { const m = new THREE.Mesh(this.capGeo || (this.capGeo = new THREE.SphereGeometry(1, 10, 8)), mat); m.position.copy(p); m.scale.setScalar(r * 1.04); m.castShadow = true; g.add(m); };
     if (pts.length === 1) { cap(pts[0]); return g; }
-    const sm = smoothPath(resamplePath(pts, 0.045), 2); if (sm.length < 2) { cap(pts[0]); return g; }      // 일정 간격 재샘플 + 스무딩
+    const sm = smoothPath(resamplePath(pts, Math.max(0.016, r)), 2); if (sm.length < 2) { cap(pts[0]); return g; }      // 일정 간격 재샘플 + 스무딩
     const curve = new THREE.CatmullRomCurve3(sm, false, 'centripetal'), len = curve.getLength();
-    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(1500, Math.max(8, Math.round(len / 0.025))), r, 12, false), mat); tube.castShadow = true; g.add(tube);   // 일정한 굵기의 부드러운 입체 곡선
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(1500, Math.max(8, Math.round(len / Math.max(0.012, r * 0.7)))), r, r < 0.02 ? 8 : 12, false), mat); tube.castShadow = true; g.add(tube);   // 일정한 굵기의 부드러운 입체 곡선
     cap(sm[0]); cap(sm[sm.length - 1]);                                                                       // 시작/끝점을 둥글게
     return g;
   }
+  // 다른 짠 크림 위에 짠 도폴: 아래 크림의 높이를 처음 한 번만 둘레 격자로 재어 e.sit 에 저장한다(나중에 아래 모양이 바뀌어도 이 크림은 움직이지 않는다)
+  sitOnCream(e) {
+    const p = new THREE.Vector3(...e.pts[0].p), n = new THREE.Vector3(...e.pts[0].n).normalize(), t1 = new THREE.Vector3(Math.abs(n.y) < 0.9 ? 0 : 1, Math.abs(n.y) < 0.9 ? 1 : 0, 0).cross(n).normalize(), t2 = n.clone().cross(t1);
+    const RS = [0, 0.04, 0.08, 0.12, 0.17, 0.23, 0.31], AS = 16;
+    if (!e.sit) {
+      const meshes = [this.dm.mesh, ...[...this.map].filter(([id, rec]) => rec.cream && id < e.id).map(([, rec]) => rec.obj.children[0])]; if (this.icing.mesh.visible) meshes.push(this.icing.mesh);
+      this.dm.group.updateMatrixWorld(true); const ray = this.sitRay || (this.sitRay = new THREE.Raycaster()), dir = n.clone().negate().transformDirection(this.dm.group.matrixWorld);
+      e.sit = RS.map(r => Array.from({ length: AS }, (_, k) => { const a = k / AS * Math.PI * 2, o = p.clone().addScaledVector(t1, Math.cos(a) * r).addScaledVector(t2, Math.sin(a) * r).addScaledVector(n, 0.1); ray.set(this.dm.group.localToWorld(o), dir); const hit = ray.intersectObjects(meshes, false)[0]; return +Math.max(-0.16, Math.min(0.06, hit ? 0.1 - hit.distance : -0.16)).toFixed(4); }));
+    }
+    return (x, y, z) => {
+      const u = x * t1.x + y * t1.y + z * t1.z, v = x * t2.x + y * t2.y + z * t2.z, r = Math.hypot(u, v), a = ((Math.atan2(v, u) / (Math.PI * 2)) * AS + AS) % AS, a0 = a | 0, fa = a - a0;
+      let i = 0; while (i < RS.length - 2 && r > RS[i + 1]) i++; const fr = Math.min(1, (r - RS[i]) / (RS[i + 1] - RS[i])), at = row => e.sit[row][a0 % AS] * (1 - fa) + e.sit[row][(a0 + 1) % AS] * fa;
+      return at(i) * (1 - fr) + at(i + 1) * fr;
+    };
+  }
   buildCream(e) {
-    const g = new THREE.Group(), pts = e.pts; let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].p[0] - pts[i - 1].p[0], pts[i].p[1] - pts[i - 1].p[1], pts[i].p[2] - pts[i - 1].p[2]);
-    let geo; if (pts.length < 3 || len < 0.07) { let kmax = 1; for (const q of pts) kmax = Math.max(kmax, q.k); geo = creamDollop(new THREE.Vector3(...pts[0].p), new THREE.Vector3(...pts[0].n), kmax); } else geo = creamRibbon(pts);
-    geo.userData.orig = geo.attributes.position.array.slice(); const m = new THREE.Mesh(geo, creamMat()); m.castShadow = true; m.receiveShadow = true; g.add(m); this.pressCream(e, m); return g;
+    const g = new THREE.Group(), pts = e.pts, ic = this.icing; let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].p[0] - pts[i - 1].p[0], pts[i].p[1] - pts[i - 1].p[1], pts[i].p[2] - pts[i - 1].p[2]);
+    const onCream = !!pts[0].on, dollop = pts.length < 3 || len < 0.07, ground = ic.surf && !(dollop && onCream), onSurface = ground ? p => { const c = ic.surf.closest(p.x, p.y, p.z, 0.1), q = new THREE.Vector3(c.x, c.y, c.z); return c.d < 0.2 ? q : p; } : null;
+    let geo; if (dollop) { let kmax = 1; for (const q of pts) kmax = Math.max(kmax, q.k); geo = creamDollop(new THREE.Vector3(...pts[0].p), new THREE.Vector3(...pts[0].n), kmax, e.color); } else geo = creamRibbon(pts, e.color, onSurface);
+    if (ground) this.drape(geo); else if (ic.surf) this.drape(geo, this.sitOnCream(e));      // 도폴이 다른 크림 위: 아래 크림에 앉힌다. 줄: 크림 위를 지나는 점만 빼고 표면에 붙인다
+    const U = geo.userData; delete U.anchor; U.orig = geo.attributes.position.array.slice(); U.col = geo.attributes.color.array.slice(); U.nrm = geo.attributes.normal.array.slice(); U.index = geo.index.array.slice(); U.tone = new THREE.Color(e.color || CREAM_COLORS[0].color).toArray();
+    const m = new THREE.Mesh(geo, creamMat()); m.castShadow = true; m.receiveShadow = true; g.add(m); if (e.k && e.k.length === geo.attributes.position.count) ic.applyPress(e, geo); else delete e.k; return g;
   }
   buildItem(e) {
-    const t = TOPPING[e.type], m = new THREE.Mesh(t.geo, t.mat), s = e.local ? { p: new THREE.Vector3(...e.local.p), n: new THREE.Vector3(...e.local.n).normalize() } : this.surface(e.bind); m.castShadow = true;
+    const t = TOPPING[e.type], m = new THREE.Mesh(e.type === 'candle' ? CANDLE_GEOS[e.ci || 0] : t.geo, t.mat), s = e.local ? { p: new THREE.Vector3(...e.local.p), n: new THREE.Vector3(...e.local.n).normalize() } : this.surface(e.bind); m.castShadow = true;
     m.scale.setScalar(e.scale);
-    if (t.rest && e.out) {                                                       // 딸기: 배치 순간 확정된 방향(out=케이크 바깥쪽, tilt=눕는 정도). 꼭지(잎)는 안쪽, 뾰족한 끝은 바깥쪽을 향한다
-      const n = s.n, tin = new THREE.Vector3(-e.out[0], 0, -e.out[1]); tin.addScaledVector(n, -tin.dot(n)); const tl = tin.length(), a = n.clone();
-      if (tl > 1e-3 && e.tilt > 0.01) { tin.divideScalar(tl); a.multiplyScalar(Math.cos(e.tilt)).addScaledVector(tin, Math.sin(e.tilt)).normalize(); }
-      m.quaternion.setFromUnitVectors(UP, a);
-      const sm = t.samples || (t.samples = (() => { const p = t.geo.attributes.position, st = Math.max(1, Math.floor(p.count / 500)), o = []; for (let i = 0; i < p.count; i += st) o.push(new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i))); return o; })());
-      let mn = 1e9; const w = new THREE.Vector3(); for (const v of sm) { w.copy(v).applyQuaternion(m.quaternion); const h = w.dot(n); if (h < mn) mn = h; }      // 표면 법선 기준 가장 낮은 점이 크림/케이크 표면에 닿는다
-      m.position.copy(s.p).addScaledVector(n, -(mn + t.sink) * e.scale); return m;
-    }
+    if (e.type === 'candle') { const flame = m.userData.flame = makeFlame(); flame.visible = this.lit; m.add(flame); m.rotation.y = e.yaw; m.position.copy(s.p); return m; }      // 초: 곧게 서고, 높이는 seatBerries 가 정한다
+    if (t.rest && e.out) { this.orientBerry(m, e, s.p); m.position.copy(s.p); return m; }      // 딸기: 방향은 여기서, 높이는 sync 의 seatBerries 가 정한다
     _q.setFromUnitVectors(UP, s.n); _q2.setFromEuler(_e.set(e.tilt, e.yaw, 0, 'YXZ'));   // 법선 정렬 후 방위(yaw)·기울기(tilt)
     m.quaternion.copy(_q).multiply(_q2);
     if (t.rest) {                                                                // 딸기: 회전 후 가장 낮은 점이 표면에 닿도록(살짝 눌리게) 배치 — 공중에 뜨지 않는다
@@ -334,36 +417,71 @@ export class DecorLayer {
     } else m.position.copy(s.p).addScaledVector(s.n, t.lift * e.scale);
     return m;
   }
-  dispose(obj) { obj.traverse(o => { if (o.isMesh && o.geometry && o.geometry !== this.capGeo && !Object.values(TOPPING).some(t => t.geo === o.geometry)) o.geometry.dispose(); }); }
+  doughTop() { if (!this.dGridOk) { this.dGrid = rasterTop([this.dm.mesh], this.dGrid || new Float32Array(H_W * H_W)); this.dGridOk = true; } return this.dGrid; }
+  // 딸기 방향: 꼭지(잎)는 케이크 안쪽, 뾰족한 끝은 바깥쪽. 크림의 잔굴곡은 보지 않고 케이크 윗면의 완만한 기울기만 일부 반영한다
+  orientBerry(m, e, p) {
+    const base = UP.clone();
+    if (e.surf !== 'plate') {
+      const top = this.doughTop(), D = 0.14, h0 = heightAt(top, p.x, p.z), at = (x, z) => { const h = heightAt(top, x, z); return h < 0 ? h0 : h; };
+      if (h0 >= 0) base.lerp(new THREE.Vector3((at(p.x - D, p.z) - at(p.x + D, p.z)) / (2 * D), 1, (at(p.x, p.z - D) - at(p.x, p.z + D)) / (2 * D)).normalize(), 0.6).normalize();
+      if (base.y < Math.cos(BERRY_BASE_MAX)) { const k = Math.sin(BERRY_BASE_MAX) / Math.hypot(base.x, base.z); base.set(base.x * k, Math.cos(BERRY_BASE_MAX), base.z * k); }
+    }
+    const tin = new THREE.Vector3(-e.out[0], 0, -e.out[1]); tin.addScaledVector(base, -tin.dot(base)).normalize();
+    const a = base.multiplyScalar(Math.cos(e.tilt)).addScaledVector(tin, Math.sin(e.tilt)).normalize();
+    if (a.y < Math.cos(BERRY_LEAN_MAX)) { const k = Math.sin(BERRY_LEAN_MAX) / Math.hypot(a.x, a.z); a.set(a.x * k, Math.cos(BERRY_LEAN_MAX), a.z * k); }
+    m.quaternion.setFromUnitVectors(UP, a);
+  }
+  // 딸기 높이: 중심점이 아니라 바닥 전체를 검사해, 아래의 어떤 지점도 파고들지 않는 높이에 올려놓는다. 크림이 바뀌면 그 위로 다시 올린다
+  seatBerries(entries) {
+    const berries = entries.filter(e => ((e.type === 'strawberry' && e.out) || e.type === 'candle') && this.map.has(e.id)); if (!berries.length) return;
+    let sig = 'p' + this.pressRev + 'i' + this.icing.rev; for (const e of entries) if (e.kind === 'cream' && !e.absorbedBy) sig += ',' + e.id + ':' + e.ver;
+    let cream = null; const w = new THREE.Vector3();
+    const sampleOf = t => t.samples || (t.samples = (() => { const q = t.geo.attributes.position, st = Math.max(1, Math.floor(q.count / 700)), o = []; for (let i = 0; i < q.count; i += st) o.push(new THREE.Vector3(q.getX(i), q.getY(i), q.getZ(i))); return o; })());
+    for (const e of berries) {
+      const rec = this.map.get(e.id); if (rec.seat === sig) continue; rec.seat = sig;
+      const t = TOPPING[e.type], samples = sampleOf(t);
+      if (!cream) cream = rasterTop(this.creamMeshes(), this.cGrid || (this.cGrid = new Float32Array(H_W * H_W)));
+      const m = rec.obj, s = e.local ? { p: new THREE.Vector3(...e.local.p) } : this.surface(e.bind), dough = e.surf === 'plate' ? null : this.doughTop();
+      if (e.surf === 'plate') this.clearOfCake(s.p, samples, m.quaternion, e.scale);
+      let y = -1e9, low = 1e9;
+      for (const v of samples) {
+        w.copy(v).multiplyScalar(e.scale).applyQuaternion(m.quaternion); if (w.y < low) low = w.y;
+        const x = s.p.x + w.x, z = s.p.z + w.z; let h = Math.max(heightAt(cream, x, z), dough ? heightAt(dough, x, z) : s.p.y);
+        if (h >= 0 && h - w.y > y) y = h - w.y;
+      }
+      if (y < -1e8) y = s.p.y - low;
+      m.position.set(s.p.x, y - t.sink * e.scale, s.p.z);
+    }
+  }
+  // 판 위 딸기가 케이크 옆면(하트 홈 등)에 파고들면, 겹치지 않을 때까지 케이크 반대쪽으로 밀어낸다
+  clearOfCake(p, samples, q, scale) {
+    const top = this.doughTop(), w = new THREE.Vector3();
+    for (let k = 0; k < 30; k++) {
+      let ox = 0, oz = 0, n = 0; for (const v of samples) { w.copy(v).multiplyScalar(scale).applyQuaternion(q); if (heightAt(top, p.x + w.x, p.z + w.z) > p.y + 0.04) { ox += w.x; oz += w.z; n++; } }
+      if (!n) return; let l = Math.hypot(ox, oz); if (l < 1e-4) { ox = -p.x; oz = -p.z; l = Math.hypot(ox, oz) || 1; }
+      p.x -= ox / l * 0.025; p.z -= oz / l * 0.025;
+    }
+  }
+  dispose(obj) { obj.traverse(o => { if (o.isMesh && o.geometry && o.geometry !== this.capGeo && o.geometry !== FLAME_GEO && !CANDLE_GEOS.includes(o.geometry) && !Object.values(TOPPING).some(t => t.geo === o.geometry)) o.geometry.dispose(); }); }
 
   sync(entries) {
-    this.entries = entries;
-    const live = new Set();
+    this.entries = entries; this.dGridOk = false;
+    const live = new Set(); let pink = ''; for (const e of entries) if (e.kind === 'stroke' && e.color === PENS.strawberryPen.color) pink += e.id + ':' + e.ver + ',';      // 딸기 선이 바뀌면 초콜릿 선을 다시 올린다
     for (const e of entries) {
       if (e.kind === 'dust' || e.kind === 'icing' || e.absorbedBy) continue; live.add(e.id);
       let rec = this.map.get(e.id);
-      if (rec && rec.ver !== e.ver) { this.group.remove(rec.obj); this.dispose(rec.obj); rec = null; }
-      if (!rec) { const obj = e.kind === 'stroke' ? this.buildStroke(e) : e.kind === 'cream' ? this.buildCream(e) : this.buildItem(e); this.group.add(obj); rec = { obj, ver: e.ver, cream: e.kind === 'cream' }; this.map.set(e.id, rec); }
+      const sig = e.kind === 'stroke' && e.color === PENS.choco.color ? pink : '';
+      if (rec && (rec.ver !== e.ver || rec.sig !== sig)) { this.group.remove(rec.obj); this.dispose(rec.obj); rec = null; }
+      if (!rec) { const obj = e.kind === 'stroke' ? this.buildStroke(e) : e.kind === 'cream' ? this.buildCream(e) : this.buildItem(e); this.group.add(obj); rec = { obj, ver: e.ver, sig, cream: e.kind === 'cream' }; this.map.set(e.id, rec); }
     }
     for (const [id, rec] of this.map) if (!live.has(id)) { this.group.remove(rec.obj); this.dispose(rec.obj); this.map.delete(id); }
     if (!entries.some(e => e.kind === 'icing') && this.icing.mass > 1e-3) this.icing.reset();               // 꾸미기 초기화: 펴 바른 크림도 함께 초기화
-    this.syncDust(entries);
+    this.seatBerries(entries); this.syncDust(entries);
   }
   // 가루(스프링클)를 생크림(짜 놓은 것 + 펴 바른 것) 위로 올리는 함수를 만든다. 윗면: 크림 높이 격자, 옆면: 법선 방향 광선
   creamLift() {
     const meshes = this.creamMeshes(); if (!meshes.length) return null;
-    const CELL = 0.02, SIZE = 6, W = Math.round(SIZE / CELL), top = this.topGrid || (this.topGrid = new Float32Array(W * W)); top.fill(-1);
-    for (const m of meshes) {
-      const A = m.geometry.attributes.position.array, I = m.geometry.index.array, count = Math.min(I.length, m.geometry.drawRange.count);
-      for (let t = 0; t < count; t += 3) {
-        const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = A[a], az = A[a + 2], bx = A[b], bz = A[b + 2], cx = A[c], cz = A[c + 2], det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz); if (Math.abs(det) < 1e-10) continue;
-        const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) + SIZE / 2) / CELL - 0.5)), i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx, cx) + SIZE / 2) / CELL - 0.5)), j0 = Math.max(0, Math.ceil((Math.min(az, bz, cz) + SIZE / 2) / CELL - 0.5)), j1 = Math.min(W - 1, Math.floor((Math.max(az, bz, cz) + SIZE / 2) / CELL - 0.5));
-        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-          const x = (i + 0.5) * CELL - SIZE / 2, z = (j + 0.5) * CELL - SIZE / 2, l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det, l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det; if (l1 < -0.01 || l2 < -0.01 || l1 + l2 > 1.01) continue;
-          const y = l1 * A[a + 1] + l2 * A[b + 1] + (1 - l1 - l2) * A[c + 1]; if (y > top[j * W + i]) top[j * W + i] = y;
-        }
-      }
-    }
+    const CELL = H_CELL, SIZE = H_SIZE, W = H_W, top = rasterTop(meshes, this.topGrid || (this.topGrid = new Float32Array(H_W * H_W)));
     const ray = this.liftRay || (this.liftRay = new THREE.Raycaster()), o = new THREE.Vector3(), d = new THREE.Vector3();
     return (p, n) => {
       if (n.y >= 0.12) { const i = Math.floor((p.x + SIZE / 2) / CELL), j = Math.floor((p.z + SIZE / 2) / CELL); if (i > 0 && j > 0 && i < W - 1 && j < W - 1) { let h = -1; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) h = Math.max(h, top[(j + dj) * W + i + di]); if (h > p.y - 0.01) p.y = Math.max(p.y, h); } return; }

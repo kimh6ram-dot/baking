@@ -4,7 +4,7 @@ import { renderStudio, STUDIO_BG } from '../render/studio.js';
 
 const FONT = "'Pretendard Variable','Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif";
 export const IMG_W = 1080, IMG_H = 1920;
-const PHOTO_Y = 310, PHOTO_H = 1270;
+const PHOTO_Y = 290, PHOTO_H = 1320;
 const TITLE = '나의 케이크', BRAND = 'CCOJIK PLAY', HANDLE = '@ccojik.dh';
 
 export function isInAppBrowser() { return /Instagram|FBAN|FBAV|KAKAOTALK|; wv\)|Line\/|NAVER|DaumApps|Snapchat|musical_ly/i.test(navigator.userAgent || ''); }
@@ -29,7 +29,7 @@ export function composeResultImage(engine, world, info) {
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   g.fillStyle = '#777777'; g.font = `700 28px ${FONT}`; spaced(g, BRAND, IMG_W / 2, 164, 9);
   g.fillStyle = '#000000'; g.font = `800 62px ${FONT}`; g.fillText(TITLE, IMG_W / 2, 258);
-  g.fillStyle = '#111111'; const name = fitLine(g, info.title, 900, 52, 700); g.fillText(name, IMG_W / 2, 1660);
+  g.fillStyle = '#111111'; const name = fitLine(g, info.title, 900, 52, 700); g.fillText(name, IMG_W / 2, 1688);
   g.fillStyle = '#999999'; g.font = `600 28px ${FONT}`; g.fillText(HANDLE, IMG_W / 2, 1808);
   return c;
 }

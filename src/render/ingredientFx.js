@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { KMASS, bowlSurface } from '../sim/matfield.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { sfx } from '../audio/sfx.js';
 
 const ease = t => t * t * (3 - 2 * t);
 const easeOut = t => 1 - (1 - t) * (1 - t);
@@ -265,6 +266,7 @@ export class IngredientFx {
     return {
       update(t, dt) {
         let tilt = 0, pour = 0;
+        if (t >= T1 && t < T1 + T2) sfx.hold('flour');
         if (t < T1) { const e = ease(t / T1); b.position.lerpVectors(start, over, e); tilt = TH * e; }
         else if (t < T1 + T2) { b.position.copy(over); b.position.y += Math.sin(t * 9) * 0.01; tilt = TH; pour = (t - T1) / T2; }
         else { const e = ease(clamp((t - T1 - T2) / T3)); b.position.lerpVectors(over, start, e); tilt = TH * (1 - e); }
@@ -293,8 +295,10 @@ export class IngredientFx {
     const white = buildAlbumen(); white.visible = false; this.group.add(yolk, white);
     let y = over.y - 0.04, vy = 0, tail = over.y, tv = 0, landed = false, landT = 0, spread = null, landY = 0;
     g.position.copy(start); g.scale.setScalar(1.15); g.rotation.z = Math.PI / 2;          // 들고 있던 모습(세로)에서 시작
+    let cracked = false;
     return {
       update(t, dt) {
+        if (!cracked && t >= T_HIT - 0.06) { cracked = true; sfx.play('crack'); }
         // 1) 볼 위로 옮기며 가로로 눕힌다
         const a = ease(clamp(t / T_LAY)); g.position.lerpVectors(start, over, a); g.rotation.z = (Math.PI / 2) * (1 - a);
         // 2) 톡: 짧게 아래로 부딪히고 되돌아옴 → 균열
@@ -315,7 +319,7 @@ export class IngredientFx {
           if (t > T_FALL + 0.13) { tv -= G * 1.4 * dt; tail += tv * dt; } else tail = over.y + 0.02;      // 꼬리는 껍데기에 매달려 늘어졌다가 뒤따라 떨어진다
           tail = Math.max(tail, y + 0.42);
           const ground = f.floor + mv.field.baseAt(over.x, over.z) + bowlSurface(Math.hypot(over.x, over.z)) + 0.003;
-          if (y - 0.1 <= ground) { landed = true; landY = ground; spread = mv.field.beginEgg(over.x, over.z); yolk.visible = false; }      // 떨어진 바로 그 위치에 노른자가 놓이고 흰자가 퍼지기 시작
+          if (y - 0.1 <= ground) { landed = true; sfx.play('plop'); landY = ground; spread = mv.field.beginEgg(over.x, over.z); yolk.visible = false; }      // 떨어진 바로 그 위치에 노른자가 놓이고 흰자가 퍼지기 시작
           else { const s = 0.17 * (0.55 + 0.45 * out), stretch = 1 + Math.min(0.2, -vy * 0.03); yolk.position.set(over.x, y, over.z); yolk.scale.set(s / Math.sqrt(stretch), s * 0.82 * stretch, s / Math.sqrt(stretch)); white.userData.shape(over.x, over.z, y - 0.2 * (0.5 + 0.5 * out), tail, 0.2 + 0.12 * out, t * 9); }
         }
         // 5) 안착: 남은 흰자 줄기가 뒤따라 내려앉으며 얇고 불규칙하게 퍼진다
@@ -368,6 +372,7 @@ export class IngredientFx {
     if (want && Math.abs(h.tilt) > Math.abs(h.TH) * 0.72) {
       if (!h.started) { h.started = true; o.onStart && o.onStart(); }
       h.prog = Math.min(1, h.prog + dt * o.rate / o.amount);
+      sfx.hold(h.kind);
       if (h.kind === 'milk') { this.flowing = true; this.milkPending += dt * o.rate * KMASS.milk; }   // 우유: 곡선 줄기가 닿는 위치에 액체가 더해진다(updateMilk)
       else { h.acc += o.pps * dt; const m = h.obj.localToWorld(h.mouth.clone()), spread = 0.05 + Math.min(0.4, h.speed * 0.09), rng = Math.random;
       while (h.acc >= 1) {
@@ -406,7 +411,7 @@ export class IngredientFx {
       const ly = f.pile(sx, sz) + half + 0.02;
       if (settle > 0) { settle += dt; obj.position.y = ly + 0.05 * Math.exp(-settle * 14) * Math.abs(Math.sin(settle * 26)); if (settle > 0.28) { obj.position.y = ly; o.onLand && o.onLand(sx, sz); return true; } return false; }
       vy -= 11 * dt; obj.position.y += vy * dt; const q = 1 - Math.exp(-9 * dt); obj.position.x += (sx - obj.position.x) * q; obj.position.z += (sz - obj.position.z) * q;
-      if (obj.position.y <= ly) { obj.position.y = ly; if (bounces < 1) { bounces++; vy = -vy * 0.3; } else { vy = 0; settle = 0.001; } }
+      if (obj.position.y <= ly) { obj.position.y = ly; if (bounces < 1) { bounces++; sfx.play('drop'); vy = -vy * 0.3; } else { vy = 0; settle = 0.001; } }
       return t > 3;
     }, finish() { f.dispose(obj); } });
     return true;

@@ -8,6 +8,7 @@ import { BY_ID } from '../data/ingredients.js';
 import * as THREE from 'three';
 import { BOWL_FLOOR, BOWL_INNER_R } from '../render/world.js';
 import { KMASS } from '../sim/matfield.js';
+import { sfx } from '../audio/sfx.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const NEED = 15;           // 섞임 100%에 필요한 (가중) 이동 거리 — 원을 그리며 5~8초 저으면 완성
@@ -140,6 +141,13 @@ const base = {
     this.activateSpatula(ctx);
   },
 
+  // 첫 조작 안내: 재료를 들면 놓을 자리, 주걱이 켜지면 원 그리기
+  guide(ctx) {
+    const d = ctx.state.dough;
+    if (mx.phase === 'ing') return mx.held && !mx.busy ? { type: 'drop', x: 0, y: BOWL_FLOOR + 0.4, z: 0, r: 0.8 } : null;
+    return mx.phase === 'mix' && !mx.busy && !d.mixed ? { type: 'circle', x: 0, y: BOWL_FLOOR + 0.4, z: 0, r: 1.0 } : null;
+  },
+
   // ── 하단 UI: 재료 4개(장착 선택) / 맛 선택 / (섞기 중) 없음 ──
   rebuildPanel(ctx) {
     const d = ctx.state.dough, flavorRow = mx.phase === 'flavor' || (mx.phase === 'mix' && d.mix <= LOCK_MIX);
@@ -170,11 +178,11 @@ const base = {
 
   update(dt, ctx) {
     const d = ctx.state.dough; if (!mx.busy) mx.phase = computePhase(d);
-    if (mx.sid === 'ing' && !mx.readyShown && allDone(d) && !mx.busy && !mx.held && !ctx.world.fx.busy) { mx.readyShown = true; ctx.ui.popCenter('재료 준비 완료!'); }       // 자동 전환 없이 화면 유지 + 중앙 알림
+    if (mx.sid === 'ing' && !mx.readyShown && allDone(d) && !mx.busy && !mx.held && !ctx.world.fx.busy) { mx.readyShown = true; ctx.ui.celebrate('재료 준비 완료!'); }       // 자동 전환 없이 화면 유지 + 중앙 알림
     this.rebuildPanel(ctx);
     if (mx.phase === 'mix' && !mx.spatulaOn) this.activateSpatula(ctx);           // 재료를 모두 넣고 맛까지 정해야 주걱 활성화
     if (mx.phase !== 'mix' && ctx.world.spatula.visible) { ctx.world.spatula.visible = false; mx.spatulaOn = false; }
-    { const f = ctx.world.mixVisual.field; if (f.stirred && !d.mixed) { d.mix = Math.max(d.mix, 0.03, f.stats.mix); if (d.mix >= 0.995) { d.mix = 1; d.mixed = true; ctx.ui.toast('반죽 완성!'); } } }       // 섞임 정도 = 실제 재료 혼합 상태(젖은 반죽 비율·색 균질도)
+    { const f = ctx.world.mixVisual.field; if (f.stirred && !d.mixed) { d.mix = Math.max(d.mix, 0.03, f.stats.mix); if (d.mix >= 0.995) { d.mix = 1; d.mixed = true; ctx.ui.celebrate('잘 섞었어요!'); } } }       // 섞임 정도 = 실제 재료 혼합 상태(젖은 반죽 비율·색 균질도)
     if (mx.phase === 'mix' && !mx.drag) { const t = ctx.engine.time; ctx.world.toolTarget.set(1.5 + Math.sin(t * 1.5) * 0.05, BOWL_FLOOR + 1.3, 0.6); }   // 대기 중 주걱은 볼 가장자리에서 살짝 흔들림
   },
 
@@ -208,6 +216,7 @@ const base = {
       if (d.params.total === 0) return;
       const mvv = w.mixVisual, f = mvv.field, touching = inBowl && (mvv.contactAt(p.x, p.z) || mvv.contactAt(prev.x, prev.z));     // 재료에 실제로 닿은 이동만 인정(공중·볼 밖·빈 바닥은 무효)
       if (!touching) return;
+      sfx.play('stir', 0.5 + dist * 5);                      // 세게 저을수록 조금 크게
       f.push(p.x, p.z, dx, dz, { R: 0.45, gain: 0.7 });                                      // 접촉한 재료만 이동 방향으로 밀린다(보존 이송)
       if (!d.mixed) d.mix = Math.max(d.mix, 0.03);
     },

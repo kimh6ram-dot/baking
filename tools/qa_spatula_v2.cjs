@@ -43,7 +43,7 @@ const path = require('path'); const L = require('./qa_lib.cjs'); const c = L.mak
   for (const [x, z] of spiral.filter((_, i) => i % 6 === 0)) { const q = await scr(x, z); await p.mouse.move(q.x, q.y, { steps: 3 }); await p.waitForTimeout(60); heads.push(await head()); }
   await shot('3_hover'); const s2 = await state(); c.ok(s2.hash === s0.hash && s2.C === s0.C && (await head()).visible, '누르지 않고 이동: 도구만 따라가고 크림 불변');
   { const q = await scr(0.2, 0.1); await a.down(q); await p.waitForTimeout(300); await a.up(); await p.waitForTimeout(300); } const s3 = await state(); c.ok(s3.hash === s0.hash && s3.C === s0.C, '클릭만: 크림 불변');
-  await tool('choco'); await tool('spatula'); const s4 = await state(); c.ok(s4.hash === s0.hash && s4.C === s0.C, '다른 도구 → 다시 스패출러: 불변');
+  await tool('pen'); await tool('spatula'); const s4 = await state(); c.ok(s4.hash === s0.hash && s4.C === s0.C, '다른 도구 → 다시 스패출러: 불변');
   // 6~7) 한쪽만
   await drag(line(0.05, 0.3, 0.45, 0.3)); await shot('4_oneside'); const s5 = await state();
   c.ok(s5.flat > 0 && s5.hash !== s0.hash, `한쪽 드래그: 닿은 칸 ${s5.flat}개 눌림`);

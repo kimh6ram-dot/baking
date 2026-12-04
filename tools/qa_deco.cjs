@@ -29,7 +29,7 @@ const URL = process.env.QA_URL || 'http://localhost:5173/';
 
   console.log('=== 펜: 빠른 손글씨(큰 간격 이동) ===');
   const res = await p.evaluate(() => {
-    H.tool('choco'); const out = [], R = H.R * 0.62, cx = H.cx, cz = H.cz, rng = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+    H.tool('pen'); const out = [], R = H.R * 0.62, cx = H.cx, cz = H.cz, rng = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
     // 글자 비슷한 획 12개: 지그재그 + 곡선, 점 사이 간격이 큼(빠른 드래그)
     for (let k = 0; k < 12; k++) {
       const pts = []; const n = 14 + Math.floor(rng() * 10), ox = (rng() - 0.5) * R * 1.4, oz = (rng() - 0.5) * R * 1.4;

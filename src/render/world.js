@@ -45,7 +45,7 @@ export class World {
     this.board.material.map = this.boardWood; this.board.position.set(0, BOARD_TOP / 2, 0.2); this.board.receiveShadow = true; this.board.castShadow = true; scene.add(this.board);
     this.oven = new Oven(); this.tray = this.oven.group; scene.add(this.oven.group);   // tray.visible = 오븐(트레이 포함) 표시
     this.paper = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 3.8), new THREE.MeshLambertMaterial({ map: parchmentTexture() }));
-    this.paper.rotation.x = -Math.PI / 2; this.paper.rotation.z = 0.03; this.paper.position.set(0, BOARD_TOP + 0.003, 0.2); this.paper.receiveShadow = true; this.paper.visible = false; scene.add(this.paper);
+    this.paper.rotation.x = -Math.PI / 2; this.paper.rotation.z = 0.03; this.paper.position.set(0, BOARD_TOP + 0.003, 0.2); this.paper.receiveShadow = true; this.paper.visible = false; this.paper.userData.top = 0.003; scene.add(this.paper);      // top: 케이크 바닥 기준 종이 높이
     this.bg = new THREE.Color('#C98F57'); this.bgTarget = new THREE.Color('#C98F57');
 
     // 유리 믹싱 볼
@@ -77,7 +77,8 @@ export class World {
     m.rotation.x = -Math.PI / 2; m.renderOrder = 1; m.visible = false; scene.add(m); return m;
   }
   updateContactShadow(d) {
-    const b = d.body, c = this.contact; if (!b && !this.mixMode && this.mixVisual.field.stats.area > 0.2) { const q = this.mixVisual.field.bnd; c.visible = true; c.material.opacity = 0.55; c.position.set((q.x0 + q.x1) / 2, BOARD_TOP + 0.004, (q.z0 + q.z1) / 2); c.scale.set((q.x1 - q.x0) * 1.06 + 0.14, (q.z1 - q.z0) * 1.06 + 0.14, 1); return; }       // 반죽하기: 번지는 연기처럼 보이지 않게 작고 옅게       // 반죽하기: 높이장 범위 기준
+    const b = d.body, c = this.contact; if (this.noContact) { c.visible = false; return; }                // 잘라 먹기: 원본 케이크를 숨긴 동안
+    if (!b && !this.mixMode && this.mixVisual.field.stats.area > 0.2) { const q = this.mixVisual.field.bnd; c.visible = true; c.material.opacity = 0.55; c.position.set((q.x0 + q.x1) / 2, BOARD_TOP + 0.004, (q.z0 + q.z1) / 2); c.scale.set((q.x1 - q.x0) * 1.06 + 0.14, (q.z1 - q.z0) * 1.06 + 0.14, 1); return; }       // 반죽하기: 번지는 연기처럼 보이지 않게 작고 옅게       // 반죽하기: 높이장 범위 기준
     if (!b || this.mixMode) { c.visible = false; return; } c.material.opacity = 1;
     const P = b.P, top = b.topo.top; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
     for (let i = 0, n = b.topo.n; i < n; i++) if (top[i]) { const x = P[i * 3], z = P[i * 3 + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
@@ -141,8 +142,9 @@ export class World {
     this.bowlX += ((this.bowlOn ? 0 : -9) - this.bowlX) * k; this.bowl.position.x = this.bowlX; this.bowl.visible = this.bowlX > -8.5;
     const ty = this.mixMode ? BOWL_FLOOR + 0.01 : (this.tray.visible ? BOARD_TOP + 0.1 : BOARD_TOP);
     this.doughY += (ty - this.doughY) * k; this.dough.group.position.y = this.doughY;
+    this.dough.group.position.z = this.oven.slide;      // 오븐에 넣고 꺼낼 때 트레이와 함께 움직인다
     this.dough.swirl = this.mixVisual.swirl; this.fx.update(dt);
-    this.dough.update(d, dt, time); this.decor.sync(d.decor); this.decor.update(dt); this.path.update(dt); this.cutterFx.update(dt, BOARD_TOP); this.updateContactShadow(d);
+    this.dough.update(d, dt, time); this.decor.sync(d.decor); this.decor.update(dt); this.path.update(dt); this.cutterFx.update(dt, BOARD_TOP); this.updateContactShadow(d); if (d.body && this.contact.visible) this.contact.position.z += this.oven.slide;
     this.mixVisual.group.position.y = this.doughY; this.mixVisual.group.visible = !d.body; this.mixVisual.update(d, dt, time);     // 재료/반죽 높이장은 보울(믹싱)·도마(반죽하기) 위에서 같은 데이터를 그린다
     // 믹싱 중엔 도마를 크게: 투명한 볼 너머로 도마의 뒤쪽 모서리(수평선)가 비치지 않게
     const bx = this.mixMode ? 3.2 : 1, bz = this.mixMode ? 3.5 : 1; this.board.scale.x += (bx - this.board.scale.x) * k; this.board.scale.z += (bz - this.board.scale.z) * k;

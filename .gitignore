@@ -5,3 +5,14 @@ screenshot/
 Thumbs.db
 reference mov.mp4
 *.mp4
+# 게임에 쓰지 않는 음원 원본은 올리지 않는다 (AUDIO_LICENSE.md)
+assets/*Bob Hart*
+assets/12 HoliznaCC0*
+
+# 서버 전용(Supabase Edge Function·SQL·CLI 임시파일) — 공개 저장소(GitHub Pages)에 올리지 않는다 (사과 전시장과 같은 방식)
+supabase/
+tools/qa_gallery_server.cjs
+# 비밀값
+.env
+.env.*
+*.pem

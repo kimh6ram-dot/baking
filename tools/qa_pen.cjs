@@ -11,7 +11,7 @@ const TOUCH = process.argv[2] === 'touch', K = makeChecker(), ok = K.ok;
   const occl = () => p.evaluate(() => { const L = __game.world.decor, c = __game.engine.camera, b = [L.bag, L.cbag].find(x => x.shown); if (!b) return null; const r = __game.engine.canvas.getBoundingClientRect(); const proj = v => { const q = v.clone().project(c); return { x: r.left + (q.x + 1) / 2 * r.width, y: r.top + (1 - q.y / 1) / 2 * r.height - 0 }; };
     b.g.updateMatrixWorld(true); const tip = proj(b.g.localToWorld(new (c.position.constructor)(0, 0, 0))); let n = 0, bad = 0; b.g.traverse(o => { if (!o.isMesh) return; const pos = o.geometry.attributes.position; for (let i = 0; i < pos.count; i += 4) { const w = new (c.position.constructor)(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(o.matrixWorld), s = proj(w); n++; if (s.x < tip.x - 10 || s.y > tip.y + 10) bad++; } }); return { bad: +(bad / n).toFixed(3), tip }; });
   const tool = id => p.click(`[data-tool="${id}"]`);
-  await tool('choco'); await p.waitForTimeout(300);
+  await tool('pen'); await p.waitForTimeout(300);
   // 작은 눈 2개 (클릭), 웃는 입 (드래그), 글씨 비슷한 지그재그
   for (const [x, z] of [[-0.28, -0.1], [0.12, -0.1]]) { await a.down(await surfScr(p, x, z)); await p.waitForTimeout(120); await a.up(); }
   await a.down(await surfScr(p, -0.3, 0.2)); const o1 = []; for (let i = 1; i <= 18; i++) { const t = i / 18; await a.move(await surfScr(p, -0.3 + 0.5 * t, 0.2 + 0.18 * Math.sin(t * Math.PI))); await p.waitForTimeout(20); if (i === 9) { await clip('1_smile_mid'); o1.push(await occl()); } } await a.up();

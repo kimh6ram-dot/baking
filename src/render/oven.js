@@ -34,11 +34,22 @@ export class Oven {
     for (const y of [0.8, 1.4, 2.0]) rod(2 * W - 0.5, 0, y, ZB + 0.1, 'x');
 
     // 금속 트레이 (바닥판 + 둘러친 테두리). 윗면 높이 = OVEN_BOARD_TOP + 0.1 (반죽이 놓이는 높이)
+    const tg = this.trayGroup = new THREE.Group(); g.add(tg); this.slide = 0;      // 넣고 꺼낼 때 앞뒤(z)로 움직인다
+    const addTray = (geo, mat, x, y, z) => { const m = add(geo, mat, x, y, z); tg.add(m); return m; };
     const trayMat = lam('#A4A7AE', { map: steel }), rimMat = lam('#BFC2C9', { emissive: '#2A0F04', emissiveIntensity: 0.4 });
     const tz = 0.2, TW = 5.4, TD = 4.2;
-    add(new THREE.BoxGeometry(TW, 0.1, TD), trayMat, 0, OVEN_BOARD_TOP + 0.05, tz);
-    add(new THREE.BoxGeometry(TW, 0.2, 0.1), rimMat, 0, OVEN_BOARD_TOP + 0.15, tz - TD / 2 + 0.05); add(new THREE.BoxGeometry(TW, 0.2, 0.1), rimMat, 0, OVEN_BOARD_TOP + 0.15, tz + TD / 2 - 0.05);
-    add(new THREE.BoxGeometry(0.1, 0.2, TD), rimMat, -TW / 2 + 0.05, OVEN_BOARD_TOP + 0.15, tz); add(new THREE.BoxGeometry(0.1, 0.2, TD), rimMat, TW / 2 - 0.05, OVEN_BOARD_TOP + 0.15, tz);
+    addTray(new THREE.BoxGeometry(TW, 0.1, TD), trayMat, 0, OVEN_BOARD_TOP + 0.05, tz);
+    addTray(new THREE.BoxGeometry(TW, 0.2, 0.1), rimMat, 0, OVEN_BOARD_TOP + 0.15, tz - TD / 2 + 0.05); addTray(new THREE.BoxGeometry(TW, 0.2, 0.1), rimMat, 0, OVEN_BOARD_TOP + 0.15, tz + TD / 2 - 0.05);
+    addTray(new THREE.BoxGeometry(0.1, 0.2, TD), rimMat, -TW / 2 + 0.05, OVEN_BOARD_TOP + 0.15, tz); addTray(new THREE.BoxGeometry(0.1, 0.2, TD), rimMat, TW / 2 - 0.05, OVEN_BOARD_TOP + 0.15, tz);
+
+    // 앞문: 아래쪽 경첩, 유리창이 달린 틀. 여닫는 순간에만 보이고, 닫힌 뒤에는 투명해져 안이 보인다
+    const door = this.door = new THREE.Group(); door.position.set(0, 0.04, ZF); door.visible = false; g.add(door);
+    const DW = 2 * W, DH = 2.3, B = 0.42;
+    const frameMat = lam('#C9CBD2', { map: steel, emissive: '#2A0F04', emissiveIntensity: 0.4, transparent: true }), glassMat = new THREE.MeshBasicMaterial({ color: '#FFD9A8', transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), knobMat = lam('#3F3F46', { transparent: true });
+    const part = (w, h, d, mat, x, y, z = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.renderOrder = 9; door.add(m); };
+    part(DW, B, 0.14, frameMat, 0, B / 2); part(DW, B, 0.14, frameMat, 0, DH - B / 2); part(B, DH - 2 * B, 0.14, frameMat, -DW / 2 + B / 2, DH / 2); part(B, DH - 2 * B, 0.14, frameMat, DW / 2 - B / 2, DH / 2);
+    part(DW - 2 * B, DH - 2 * B, 0.02, glassMat, 0, DH / 2); part(DW * 0.5, 0.12, 0.12, knobMat, 0, DH - B / 2, 0.17);
+    this.doorMats = [[frameMat, 1], [glassMat, 0.2], [knobMat, 1]];
 
     // 열기 파티클: 트레이 위로 아른아른 올라가는 따뜻한 빛 알갱이
     const N = 18; this.N = N; this.pos = new Float32Array(N * 3); this.life = new Float32Array(N); this.spd = new Float32Array(N); this.ph = new Float32Array(N);
@@ -47,6 +58,9 @@ export class Oven {
     this.heat = new THREE.Points(geo, this.heatMat); this.heat.frustumCulled = false; this.heat.renderOrder = 8; g.add(this.heat);
     for (let i = 0; i < N; i++) this.respawn(i, Math.random());
   }
+  setSlide(z) { this.slide = z; this.trayGroup.position.z = z; }
+  // open: 0 닫힘 ~ 1 활짝(앞으로 눕힘), alpha: 문이 보이는 정도
+  setDoor(open, alpha) { this.door.visible = alpha > 0.01; this.door.rotation.x = open * Math.PI / 2; for (const [m, o] of this.doorMats) m.opacity = o * alpha; }
   respawn(i, life = 0) {
     this.pos[i * 3] = (Math.random() * 2 - 1) * 2.6; this.pos[i * 3 + 1] = 0.3 + Math.random() * 0.4; this.pos[i * 3 + 2] = 0.2 + (Math.random() * 2 - 1) * 2.0;
     this.life[i] = life; this.spd[i] = 0.35 + Math.random() * 0.5; this.ph[i] = Math.random() * 6.28;

@@ -1,4 +1,5 @@
 // DOM UI 컨트롤러: 상단(단계/안내), HUD 미터, 하단 패널·내비게이션, 인트로/결과 오버레이.
+import { sfx } from '../audio/sfx.js';
 const $ = id => document.getElementById(id);
 
 export class UI {
@@ -60,7 +61,10 @@ export class UI {
     clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => t.classList.remove('show'), 1500);
   }
   // 굽기 완료 알림: 중앙 팝업 (약 1.8초, 한 번)
-  popBake() { this.popCenter('노릇하게 구워졌어요!'); }
+  popBake() { sfx.play('ding'); this.popCenter('노릇하게 구워졌어요!'); this.pulseDot(); }
+  // 단계 완료: 짧은 중앙 알림 + 효과음 + 진행 점 반짝임 (조작은 막지 않는다)
+  celebrate(text, sound = 'step') { sfx.play(sound); this.popCenter(text); this.pulseDot(); }
+  pulseDot() { const d = this.el.dots.querySelector('i.cur'); if (!d) return; d.classList.remove('pulse'); void d.offsetWidth; d.classList.add('pulse'); }
   popCenter(text) {
     const el = document.getElementById('bake-pop'); if (!el) return; el.textContent = text; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
     clearTimeout(this.popTimer); this.popTimer = setTimeout(() => el.classList.remove('show'), 1900);

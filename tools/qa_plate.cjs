@@ -11,7 +11,7 @@ const L = require('./qa_lib.cjs'); const c = L.makeChecker();
   const dec = () => p.evaluate(() => __game.state.dough.decor.map(e => ({ k: e.kind, t: e.type, s: e.surf || 'cake', n: (e.pts || e.items || []).length, y: e.kind === 'item' && e.local ? e.local.p[1] : undefined, out: e.out })));
   await L.shot(p, 'pl_0');
   // 판 위: 초코펜 글씨(가로선 + 곡선), 케이크 위: 초코펜 선
-  await tool('choco');
+  await tool('pen');
   await drag([[-1.5, 1.3], [-1.0, 1.3], [-0.5, 1.45], [0, 1.3], [0.5, 1.3], [1.0, 1.45]], W);
   await drag([[-0.3, 0.1], [0.3, 0.1], [0.3, -0.3]], S);
   // 케이크 → 판 으로 이어서 한 번에 드래그(선이 분리되어야 함)

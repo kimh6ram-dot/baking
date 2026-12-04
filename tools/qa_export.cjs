@@ -19,10 +19,10 @@ const path = require('path'), fs = require('fs'); const L = require('./qa_lib.cj
     const sprinkleFirst = shape === 'round';
     if (sprinkleFirst) { await tool('sprinkle'); await drag(line(-0.35, -0.05, 0.35, -0.05)); }      // 스프링클을 먼저 뿌린 뒤 크림을 짜도 위에 보여야 한다
     await tool('cream'); await drag(arc(0.52, Math.PI, Math.PI * 2)); await drag(line(-0.4, -0.05, 0.4, -0.05));
-    await tool('choco'); await drag(line(-0.3, 0.22, -0.08, 0.4)); await drag(line(-0.08, 0.22, -0.3, 0.4)); await drag(arc(0.13, 0, Math.PI * 2).map(q => [q[0] + 0.18, q[1], q[2] + 0.31]));
+    await tool('pen'); await drag(line(-0.3, 0.22, -0.08, 0.4)); await drag(line(-0.08, 0.22, -0.3, 0.4)); await drag(arc(0.13, 0, Math.PI * 2).map(q => [q[0] + 0.18, q[1], q[2] + 0.31]));
     await tool('strawberry'); for (const x of [-0.4, 0, 0.4]) await a.down(await scr(x, 0.5, -0.35)).then(() => a.up());
     await tool('sprinkle'); await drag(line(-0.35, -0.05, 0.35, -0.05));
-    if (shape === 'round' || shape === 'heart') { await tool('strawberryPen'); await drag(line(-0.9, 1.45, 0.9, 1.45, 0.125)); await tool('blueberry'); await a.down(await scr(-1.25, 0.125, 1.0)).then(() => a.up()); }      // 판 위 장식
+    if (shape === 'round' || shape === 'heart') { await tool('pen'); await p.click('[data-pencolor="strawberryPen"]'); await drag(line(-0.9, 1.45, 0.9, 1.45, 0.125)); await tool('blueberry'); await a.down(await scr(-1.25, 0.125, 1.0)).then(() => a.up()); }      // 판 위 장식
     await p.evaluate(() => __game.world.decor.hideBag()); await p.waitForTimeout(500);
     // 스프링클: 크림 윗면보다 아래에 묻힌 것이 없어야 한다
     const buried = await p.evaluate(() => { const g = __game, dec = g.world.decor, THREE_V = g.engine.camera.position.constructor, M = new (g.engine.camera.matrixWorld.constructor)(), v = new THREE_V(), rc = new (g.engine.ray.constructor)(); g.world.dough.group.updateMatrixWorld(true); const creams = dec.creamMeshes(); let n = 0, under = 0, onCream = 0;

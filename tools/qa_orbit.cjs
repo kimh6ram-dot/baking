@@ -25,7 +25,7 @@ const path = require('path'); const L = require('./qa_lib.cjs'); const c = L.mak
   const hint = await p.textContent('#hint'); c.ok(hint === (touch ? '두 손가락으로 화면을 돌려보세요' : '우클릭 드래그로 화면을 돌려보세요'), `안내: ${hint}`);
   const c0 = await cam(); c.ok(c0.az === 0 && Math.abs(c0.pitch - 60) <= 2, `시작 시점 az ${c0.az} pitch ${c0.pitch}`);
 
-  for (const t of ['choco', 'cream', 'spatula', 'strawberry', 'sprinkle']) { await tool(t); await rotate(150, 40, { first: 30 }); await rotate(-90, -40, { first: 120 }); }
+  for (const t of ['pen', 'cream', 'spatula', 'strawberry', 'sprinkle']) { await tool(t); await rotate(150, 40, { first: 30 }); await rotate(-90, -40, { first: 120 }); }
   let s = await cam(); c.ok(s.n === 0, `도구 5종을 든 채 회전해도 장식 0개 (${s.n})`);
   // 360도
   const a0 = (await cam()).azT; for (let i = 0; i < 5; i++) await rotate(-170, 0); s = await cam(); c.ok(Math.abs(s.azT - a0) > Math.PI * 2, `수평 ${Math.round(Math.abs(s.azT - a0) * 180 / Math.PI)}도 연속 회전`);
@@ -38,7 +38,7 @@ const path = require('path'); const L = require('./qa_lib.cjs'); const c = L.mak
   await pinch(60, 85); s = await cam(); c.ok(s.n === 0, `확대·축소 중 장식 0개`);
 
   // 우클릭 / 두 손가락 후 남은 손가락
-  await tool('choco');
+  await tool('pen');
   if (touch) {
     await T('touchStart', [[CX - 40, CY, 1]]); await T('touchStart', [[CX - 40, CY, 1], [CX + 40, CY, 2]]); await T('touchEnd', [[CX + 40, CY, 2]]);
     for (let i = 0; i < 10; i++) await T('touchMove', [[CX - 40 + i * 8, CY + i * 3, 1]]); await p.waitForTimeout(200);
@@ -62,7 +62,7 @@ const path = require('path'); const L = require('./qa_lib.cjs'); const c = L.mak
   const dist = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]);
   for (const az of [0, 90, 180, -90]) {
     await azTo(az); await rotate(0, 600); await rotate(0, -90);
-    for (const id of ['choco', 'cream', 'strawberry']) {
+    for (const id of ['pen', 'cream', 'strawberry']) {
       await tool(id); const q = await target(0.35, 0.5, -0.2); const n0 = (await cam()).n; await press(q); const g = await placed();
       c.ok(!!g && (await cam()).n > n0 && q.hit && dist(g.p, q.hit.p) < 0.12, `az ${az} ${id}: 누른 점과 놓인 점 오차 ${g && q.hit ? dist(g.p, q.hit.p).toFixed(3) : '-'}`);
       await p.click('#dc-undo'); await p.waitForTimeout(100);
@@ -77,7 +77,7 @@ const path = require('path'); const L = require('./qa_lib.cjs'); const c = L.mak
   await tool('spatula'); await press({ x: side.x - 40, y: side.y - 8 }, [80, 0]); await L.shot(p, `orb_${MODE}_side_spatula`);
   c.ok(a.errs.length === 0, '측면 스패출러 오류 없음');
   await azTo(180); await rotate(0, 600); await rotate(0, -60);
-  await tool('choco'); const q = await target(0, 0.123, -1.35); await press(q, [60, 0]); g = await placed();
+  await tool('pen'); const q = await target(0, 0.123, -1.35); await press(q, [60, 0]); g = await placed();
   c.ok(g.kind === 'stroke' && g.surf === 'plate' && g.p[2] < -1.0 && g.pts > 3, `판 뒤쪽에 글씨 (z ${g.p[2].toFixed(2)}, 점 ${g.pts})`); await L.shot(p, `orb_${MODE}_back_plate`);
   // 회전해도 장식은 그대로 + 한 손가락/두 손가락 반복 전환
   const snap = () => p.evaluate(() => JSON.stringify(__game.state.dough.decor.map(e => e.pts || e.bind || e.local || e.items || e.id)));

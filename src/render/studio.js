@@ -19,7 +19,7 @@ function measure(world) {
 }
 
 function plateBounds({ cake, all }) {
-  const lo = (c, a, base, h) => Math.max(base - h, Math.min(c - 0.32, a - 0.16)), hi = (c, a, base, h) => Math.min(base + h, Math.max(c + 0.32, a + 0.16));
+  const lo = (c, a, base, h) => Math.max(base - h, Math.min(c - 0.17, a - 0.1)), hi = (c, a, base, h) => Math.min(base + h, Math.max(c + 0.17, a + 0.1));
   return { x0: lo(cake.min.x, all.min.x, PLATE.x, PLATE.hx), x1: hi(cake.max.x, all.max.x, PLATE.x, PLATE.hx), z0: lo(cake.min.z, all.min.z, PLATE.z, PLATE.hz), z1: hi(cake.max.z, all.max.z, PLATE.z, PLATE.hz) };
 }
 
@@ -38,7 +38,7 @@ function frameCamera(cam, points, az, pitch, fill) {
 }
 
 // → 새 캔버스(width×height). az: 방위각(rad), pitch: 내려다보는 각(도), fill: 화면에서 작품이 차지하는 비율, scale: 초과 샘플링
-export function renderStudio(engine, world, { width, height, az = 0.25, pitch = 40, fill = 0.98, scale = 2 } = {}) {
+export function renderStudio(engine, world, { width, height, az = 0.1, pitch = 44, fill = 0.98, scale = 2 } = {}) {
   const r = engine.renderer, scene = engine.scene, undo = [];
   const set = (obj, key, value) => { const old = obj[key]; undo.push(() => { obj[key] = old; }); obj[key] = value; };
   const copy = (obj, value) => { const old = obj.clone(); undo.push(() => obj.copy(old)); obj.copy(value); };

@@ -29,7 +29,7 @@ const URL = process.env.QA_URL || 'http://localhost:5173/';
   console.log('복귀 후 손 조작', JSON.stringify(op));
   await next(); await click('[data-shape="star"]'); await p.waitForTimeout(700); await tapCenter(); await p.waitForTimeout(1800); console.log('별 컷', JSON.stringify(await st()));
   await next(1200); await p.waitForFunction(() => __game.state.dough.bake >= 0.4, null, { timeout: 30000 }); await next(1000);
-  await p.evaluate(() => { const g = __game, L = g.world.decor; document.querySelector('#panel [data-tool="choco"]').click(); const c = g.engine.camera, v = c.position.clone().set(0, 0.3, 0).project(c), r = g.engine.canvas.getBoundingClientRect(), x = r.left + (v.x + 1) / 2 * r.width, y = r.top + (1 - v.y) / 2 * r.height; const ev = (X, Y) => ({ clientX: X, clientY: Y, getCoalescedEvents: () => [] }); g.stage.pointer.down(g.ctx, ev(x - 30, y)); g.stage.pointer.move(g.ctx, ev(x + 30, y + 6)); g.frame(0.016, 1); g.stage.pointer.up(g.ctx, ev(0, 0)); });
+  await p.evaluate(() => { const g = __game, L = g.world.decor; document.querySelector('#panel [data-tool="pen"]').click(); const c = g.engine.camera, v = c.position.clone().set(0, 0.3, 0).project(c), r = g.engine.canvas.getBoundingClientRect(), x = r.left + (v.x + 1) / 2 * r.width, y = r.top + (1 - v.y) / 2 * r.height; const ev = (X, Y) => ({ clientX: X, clientY: Y, getCoalescedEvents: () => [] }); g.stage.pointer.down(g.ctx, ev(x - 30, y)); g.stage.pointer.move(g.ctx, ev(x + 30, y + 6)); g.frame(0.016, 1); g.stage.pointer.up(g.ctx, ev(0, 0)); });
   console.log('꾸미기에서 스트로크', JSON.stringify(await st()));
   await prev(); console.log('← 굽기(구운 결과 유지, 재개 없음)', JSON.stringify(await st())); await prev(); console.log('← 모양(꾸미기/굽기 초기화, 컷 유지)', JSON.stringify(await st()));
   await prev(); console.log('← 반죽하기', JSON.stringify(await st())); await prev(); console.log('← 재료 섞기(맛 유지)', JSON.stringify(await st()));
@@ -55,7 +55,7 @@ const URL = process.env.QA_URL || 'http://localhost:5173/';
   // 꾸미기 상태까지 빠르게 가서 터치 펜 + 핀치
   await next(); await click('[data-shape="round"]'); await p.waitForTimeout(700); await tapCenter(); await p.waitForTimeout(1800); await next(1200);
   await p.waitForFunction(() => __game.state.dough.bake >= 0.1, null, { timeout: 20000 }); await p.evaluate(() => { __game.state.dough.bake = 0.6; __game.state.dough.ferment = 1; }); await p.waitForTimeout(400); await next(1300);
-  await click('[data-tool="choco"]');
+  await click('[data-tool="pen"]');
   await touch('touchStart', [[cx - 40, cy]]); for (let i = 1; i <= 24; i++) await touch('touchMove', [[cx - 40 + i * 3.5, cy + Math.sin(i / 3) * 18]]); await touch('touchEnd', []);
   const pen = await p.evaluate(() => __game.state.dough.decor.filter(e => e.kind === 'stroke').map(e => e.pts.length)); console.log('터치 펜 스트로크 점 수', JSON.stringify(pen));
   const z0 = await p.evaluate(() => __game.engine.zoomT), n0 = await p.evaluate(() => __game.state.dough.decor.length);

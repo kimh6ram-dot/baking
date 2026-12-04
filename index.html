@@ -23,6 +23,7 @@
 
     <header id="top">
       <button id="btn-prev" class="btn sub hud" type="button" aria-label="이전 단계로" title="이전 단계로">←</button>
+      <button id="btn-sound" class="btn sub hud" type="button"></button>
       <div id="hud-mid">
         <div id="hud-center">
           <div id="head"><h2 id="title"></h2><p id="hint"></p></div>
@@ -39,17 +40,30 @@
     <!-- 메인 화면 -->
     <section id="intro" class="overlay">
       <div class="title-block"><small>CCOJIK PLAY</small><h1>오늘은 케이크 만드는날!</h1><p>직접 굽고 마음껏 꾸며요<br>만든 케잌은 맛있게 먹거나, <span style="white-space:nowrap">전시할 수 있어요</span></p></div>
-      <button id="btn-start" class="btn main big" type="button">시작하기</button>
+      <div class="intro-btns"><button id="btn-start" class="btn main big" type="button">시작하기</button><button id="btn-gallery" class="btn sub big" type="button">케이크 전시장</button></div>
     </section>
 
     <!-- 결과 화면 (하단 영역을 대체: 3D 감상 화면은 위에 그대로) -->
     <section id="result" class="hidden">
       <div class="res-card">
+        <p id="res-done" class="res-msg" hidden>전시장에 전시했어요!</p>
         <input id="res-name" type="text" maxlength="16" autocomplete="off" placeholder="케이크 이름을 지어주세요" aria-label="케이크 이름" />
-        <div class="res-btns"><button id="btn-save" class="btn main" type="button">이미지 저장</button><button id="btn-share" class="btn sub" type="button">공유하기</button></div>
+        <p id="res-error" class="res-msg" role="alert" hidden></p>
+        <button id="btn-mine" class="btn main wide" type="button" hidden>내 케이크 보러 가기</button>
+        <div class="res-btns"><button id="btn-save" class="btn sub" type="button">이미지 저장</button><button id="btn-share" class="btn sub" type="button">공유하기</button></div>
+        <div id="res-fate" class="res-btns"><button id="btn-exhibit" class="btn main" type="button">전시하기</button><button id="btn-eat" class="btn main" type="button">잘라서 먹기</button></div>
         <button id="btn-again" class="btn sub wide" type="button">다시 만들기</button>
       </div>
     </section>
+
+    <!-- 전시하기 / 잘라서 먹기 확인 -->
+    <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="modal-box">
+        <h3 id="confirm-title"></h3>
+        <p id="confirm-text"></p>
+        <div class="res-btns"><button id="confirm-no" class="btn sub" type="button">취소</button><button id="confirm-yes" class="btn main" type="button"></button></div>
+      </div>
+    </div>
 
     <!-- 이미지 저장 미리보기 -->
     <div id="img-modal" class="modal hidden">

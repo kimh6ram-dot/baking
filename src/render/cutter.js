@@ -46,14 +46,15 @@ export class CutterFx {
     const mat = new THREE.MeshStandardMaterial({ color: '#E6EAF0', metalness: 0.12, roughness: 0.28, emissive: '#3a4048', emissiveIntensity: 0.35, transparent: true, opacity: 1 });
     const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.position.set(cx, hoverY + 0.7, cz);
     this.world.engine.scene.add(mesh);
-    this.cutter = { mesh, poly, hoverY, baseY: this.world.constructor.BOARD_TOP ?? 0.12, phase: 'drop', t: 0, done: false, onContact: null, contacted: false, topY: 0.4 };
+    this.cutter = { mesh, poly, hoverY, baseY: this.world.constructor.BOARD_TOP ?? 0.12, phase: 'drop', t: 0, done: false, onContact: null, topY: 0.4 };
   }
-  press(topY, onContact) { const c = this.cutter; if (!c || c.phase !== 'hover') return false; c.phase = 'press'; c.t = 0; c.onContact = onContact; c.topY = topY; return true; }
+  moveTo(x, z) { const c = this.cutter; if (!c || (c.phase !== 'drop' && c.phase !== 'hover')) return; c.mesh.position.x = x; c.mesh.position.z = z; }
+  press(topY, onContact) { const c = this.cutter; if (!c || (c.phase !== 'hover' && c.phase !== 'drop')) return false; c.phase = 'press'; c.t = 0; c.onContact = onContact; c.topY = topY; return true; }
   // 틀 바깥 반죽: 현재 반죽 메시를 복제하고 틀 안쪽은 투명 처리 → 밀려나며 납작하게 사라진다
   spawnScrap(poly) {
     this.clearScrap(); const dm = this.world.dough;
     const geo = dm.geo.clone(), mesh = new THREE.Mesh(geo, scrapMaterial(dm.mat, poly)); mesh.frustumCulled = false; mesh.castShadow = true;
-    dm.group.add(mesh); this.scrap = { mesh, t: 0 };
+    dm.group.add(mesh); const [cx, cz] = polyCentroid(poly); this.scrap = { mesh, t: -0.3, cx, cz };      // 틀을 누르고 있는 동안(t<0)은 그대로 있다
   }
   clearCutter() { const c = this.cutter; if (!c) return; this.world.engine.scene.remove(c.mesh); c.mesh.geometry.dispose(); c.mesh.material.dispose(); this.cutter = null; }
   clearScrap() { const s = this.scrap; if (!s) return; s.mesh.parent && s.mesh.parent.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh.material.dispose(); this.scrap = null; }
@@ -64,19 +65,22 @@ export class CutterFx {
       const m = c.mesh, ease = x => x * x;
       if (c.phase === 'drop') { c.t = Math.min(1, c.t + dt / 0.35); const e = 1 - (1 - c.t) * (1 - c.t); m.position.y = c.hoverY + 0.7 * (1 - e); if (c.t >= 1) c.phase = 'hover'; }
       else if (c.phase === 'hover') m.position.y = c.hoverY + 0.04 * Math.sin(this.time * 3);
-      else if (c.phase === 'press') {
-        c.t = Math.min(1, c.t + dt / 0.32); m.position.y = c.hoverY + (boardTop - c.hoverY) * ease(c.t);
-        if (!c.contacted && m.position.y <= boardTop + c.topY * 0.9) { c.contacted = true; c.done = true; if (c.onContact) c.onContact(); }     // 틀이 반죽에 닿는 순간 찍힘
-        if (c.t >= 1) { c.phase = 'lift'; c.t = 0; }
+      else if (c.phase === 'press') {                       // 표면에 닿은 뒤 도마까지 눌러 내려간다
+        c.t = Math.min(1, c.t + dt / 0.38); m.position.y = c.hoverY + (boardTop - c.hoverY) * ease(c.t);
+        if (c.t >= 1) { c.phase = 'hold'; c.t = 0; c.done = true; if (c.onContact) c.onContact(); }     // 다 눌린 순간 반죽이 외곽선대로 나뉜다
+      } else if (c.phase === 'hold') {                      // 잠깐 꾹 눌렀다가 (살짝 비틀며)
+        c.t = Math.min(1, c.t + dt / 0.26); m.position.y = boardTop - 0.015 * Math.sin(c.t * Math.PI); m.rotation.y = 0.035 * Math.sin(c.t * Math.PI * 2);
+        if (c.t >= 1) { c.phase = 'lift'; c.t = 0; m.rotation.y = 0; }
       } else if (c.phase === 'lift') {
-        c.t = Math.min(1, c.t + dt / 0.45); const e = c.t * c.t * (3 - 2 * c.t); m.position.y = boardTop + 1.1 * e; m.material.opacity = 1 - e;
+        c.t = Math.min(1, c.t + dt / 0.45); const e = c.t * c.t * (3 - 2 * c.t); m.position.y = boardTop + 1.1 * e; m.material.opacity = 1 - Math.max(0, e - 0.4) / 0.6;      // 들어 올리며 남은 모양이 드러난다
         if (c.t >= 1) this.clearCutter();
       }
     }
     const s = this.scrap;
     if (s) {
-      s.t = Math.min(1, s.t + dt / 1.0); const e = 1 - Math.pow(1 - s.t, 2);
-      s.mesh.scale.set(1 + 0.14 * e, Math.max(0.02, 1 - e), 1 + 0.14 * e);          // 바깥으로 밀려나며 납작해져 사라짐
+      s.t = Math.min(1, s.t + dt / 1.0); const u = Math.max(0, s.t), e = 1 - Math.pow(1 - u, 2), gap = Math.min(1, u * 4);
+      // 틀을 들어 올린 뒤: 먼저 외곽선을 따라 살짝 벌어지고, 남는 반죽만 바깥으로 밀려나며 납작해져 사라진다
+      const k = 1 + 0.03 * gap + 0.16 * e * e; s.mesh.scale.set(k, Math.max(0.02, 1 - e * e), k); s.mesh.position.set(s.cx * (1 - k), 0, s.cz * (1 - k));
       if (s.t >= 1) this.clearScrap();
     }
   }

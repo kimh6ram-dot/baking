@@ -1,4 +1,6 @@
-// 메인 화면 대표 빵: 장식 없는 탱탱한 원형. 실제 게임과 같은 경로(반죽 높이장 → 3D 반죽 → 원형 틀 → 굽기)로 만든다.
+// 메인 화면 대표 케이크: 실제 게임과 같은 경로(반죽 높이장 → 3D 반죽 → 원형 틀 → 굽기)로 만들고, 실제 꾸미기 기능(펴 바른 크림·짠 크림·토핑·생일초)으로 꾸민다.
+import * as THREE from 'three';
+import { randomItem, newDecorId, CREAM_COLORS } from './render/decor.js';
 import { commitDoughBody } from './sim/toBody.js';
 import { setRecipe } from './state/dough.js';
 import { SHAPE_OUTLINES } from './dough/shapes.js';
@@ -24,5 +26,29 @@ export function buildShowcaseBody(ctx, { flavor = 'plain', bake = 0.74, height =
   return body;
 }
 
-// 메인 화면: 장식 없이 낮고 통통한 둥근 빵
-export function buildShowcase(ctx) { buildShowcaseBody(ctx, { height: 0.22, radius: 1.25 }); ctx.state.dough.decor = []; }
+// 메인 화면: 딸기 크림을 펴 바르고, 가장자리에 크림을 짜고, 딸기·블루베리·생일초를 올린 둥근 케이크
+export function buildShowcase(ctx) {
+  buildShowcaseBody(ctx, { height: 0.22, radius: 1.25 });
+  const d = ctx.state.dough, w = ctx.world, layer = w.decor, ic = layer.icing, dm = w.dough; d.decor = [];
+  dm.update(d, 0, 0); ic.setBase(dm); ic.reset(); const [cx, cz] = ic.cen;
+  const entry = { id: newDecorId(), kind: 'icing', before: ic.snapshot(), ver: 0, kBefore: {} };
+  // 1) 윗면에만 딸기 크림 (옆면으로 흘리지 않고, 가장자리는 살짝 물결치게)
+  ic.coat((x, y, z) => Math.hypot(x - cx, z - cz) <= 0.9 + 0.035 * Math.sin(Math.atan2(z - cz, x - cx) * 9), new THREE.Color(CREAM_COLORS[1].color), 0.05); d.decor.push(entry);
+  // 2) 크림·토핑을 올릴 표면 위의 점 (펴 바른 크림이 있으면 그 위)
+  dm.group.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), from = new THREE.Vector3();
+  const spot = (r, a) => {
+    ray.set(dm.group.localToWorld(from.set(cx + Math.cos(a) * r, 4, cz + Math.sin(a) * r)), down);
+    const hit = ray.intersectObjects([dm.mesh, ic.mesh], false)[0]; if (!hit) return null;
+    const q = dm.group.worldToLocal(hit.point.clone()); return { p: [q.x, q.y, q.z], n: [0, 1, 0] };
+  };
+  const ring = (r, n, a0, fn) => { for (let i = 0; i < n; i++) { const a = a0 + i / n * Math.PI * 2, s = spot(r, a); if (s) fn(s, a, i); } };
+  const item = (type, s, extra = {}) => d.decor.push({ id: newDecorId(), kind: 'item', type, local: s, ...randomItem(type), ...extra, ver: 0 });
+  ring(0.82, 14, 0, s => d.decor.push({ id: newDecorId(), kind: 'cream', color: CREAM_COLORS[0].color, pts: [{ ...s, k: 1.15 }], ver: 0 }));
+  ring(0.55, 5, Math.PI / 2, (s, a) => item('strawberry', s, { out: [Math.cos(a), Math.sin(a)], tilt: 0.95 }));
+  ring(0.57, 5, Math.PI / 2 + Math.PI / 5, s => item('blueberry', s));
+  [[0.19, 4.71], [0.19, 2.62], [0.19, 0.52]].forEach(([r, a], i) => { const s = spot(r, a); if (s) item('candle', s, { ci: i, scale: 1.45 }); });
+  const dust = { id: newDecorId(), kind: 'dust', type: 'sprinkle', items: [], ver: 0 };
+  for (let i = 0; i < 90; i++) { const s = spot(0.08 + 0.64 * Math.sqrt((i * 0.618) % 1), i * 2.39996); if (s) dust.items.push({ bind: { local: s }, yaw: (i * 1.7) % 6.283, ci: i % 8, scale: 1 }); }
+  d.decor.push(dust);
+}

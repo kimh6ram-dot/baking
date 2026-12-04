@@ -1,15 +1,22 @@
 // 진입점: 엔진·월드·UI·상태를 묶고 단계 전환을 관리한다.
 import './style.css';
+import { bgm, bindSoundButton } from './audio/bgm.js';
 import { Engine } from './render/engine.js';
 import { World } from './render/world.js';
 import { GameState } from './state/gameState.js';
 import { recalc } from './state/dough.js';
 import { defaultName } from './core/naming.js';
 import { UI } from './ui/ui.js';
+import { Guide } from './ui/guide.js';
+import { sfx } from './audio/sfx.js';
 import { bindPointer } from './input/pointer.js';
-import { STAGES, CRAFT_COUNT } from './stages/index.js';
+import { STAGES, CRAFT_COUNT, EAT_INDEX } from './stages/index.js';
+import { ensureCreation, transition, isSealed } from './state/creation.js';
+import { GalleryScreen } from './gallery/screen.js';
+import { galleryApi } from './gallery/api.js';
+import { GALLERY } from './gallery/config.js';
 import { buildShowcaseBody } from './showcase.js';
-import { buildResultFile, canShareFile, shareFile, isInAppBrowser } from './share/saveImage.js';
+import { buildResultFile, composeThumbnail, canShareFile, shareFile, isInAppBrowser } from './share/saveImage.js';
 
 class Game {
   constructor() {
@@ -17,9 +24,10 @@ class Game {
     this.state = new GameState(); recalc(this.state.dough);
     this.engine = new Engine(document.getElementById('gl'));
     this.world = new World(this.engine);
-    this.result = null;
+    this.result = null; this.guide = new Guide(this.engine); this.sfx = sfx;
     this.ctx = { state: this.state, engine: this.engine, world: this.world, ui: this.ui, game: this, onResult: r => this.showResult(r) };
     this.ui.buildDots(CRAFT_COUNT); this.engine.insetsFn = () => (this.stage.intro ? this.ui.introInsets() : this.ui.insets());
+    this.gallery = new GalleryScreen(document.getElementById('app'), { toast: m => this.ui.toast(m) });
     this.bindUI();
     bindPointer(this.engine.canvas, () => {
       const stage = STAGES[this.state.stageIndex], st = stage.pointer || {};
@@ -31,19 +39,31 @@ class Game {
     });
     this.engine.onFrame((dt, t) => this.frame(dt, t));
     this.goTo(0, true);
+    bgm.start();      // 메인 화면부터 배경음악 (자동 재생이 막힌 브라우저에서는 첫 조작 때 시작)
+    const shared = new URLSearchParams(location.search).get('cake'); if (shared) this.openGallery(shared);      // 공유 받은 전시 링크
   }
   get stage() { return STAGES[this.state.stageIndex]; }
 
   bindUI() {
     const { ui } = this;
-    ui.el.start.addEventListener('click', () => this.goTo(1));
-    ui.el.next.addEventListener('click', () => { if (this.stage.canNext(this.ctx)) this.goTo(this.state.stageIndex + 1); });
+    ui.el.start.addEventListener('click', () => { bgm.start(); this.goTo(1); });
+    this.bgm = bgm; bindSoundButton(document.getElementById('btn-sound'));
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('button, a.btn')) sfx.play('click'); }, true);      // 버튼 누름 (비활성 버튼은 click 이 오지 않는다)
+    document.getElementById('btn-sound').addEventListener('click', () => { if (bgm.muted) sfx.stopAll(); });
+    ui.el.next.addEventListener('click', () => { const s = this.stage; if (!s.canNext(this.ctx)) return; if (s.leaveDone) s.leaveDone(this.ctx); const i = this.state.stageIndex + 1; if (s.takeOut && s.takeOut(this.ctx, () => this.goTo(i))) return; this.goTo(i); });
     ui.el.prev.addEventListener('click', () => this.goTo(this.state.stageIndex - 1));
     ui.el.reset.addEventListener('click', () => this.resetStage());
     const $ = id => document.getElementById(id);
     $('btn-save').addEventListener('click', () => this.onSave());
     $('btn-share').addEventListener('click', () => this.onShare());
     $('btn-again').addEventListener('click', () => this.restart());
+    $('btn-exhibit').addEventListener('click', () => this.askExhibit());
+    $('btn-eat').addEventListener('click', () => this.askEat());
+    $('btn-mine').addEventListener('click', () => this.openGallery(this.state.dough.galleryId));
+    $('btn-gallery').addEventListener('click', () => { bgm.start(); this.openGallery(); });
+    $('confirm-no').addEventListener('click', () => this.closeConfirm());
+    $('confirm-modal').addEventListener('click', e => { if (e.target.id === 'confirm-modal') this.closeConfirm(); });
+    $('confirm-yes').addEventListener('click', () => { const run = this.confirmRun; this.closeConfirm(); if (run) run(); });
     $('res-name').addEventListener('input', e => { this.state.dough.name = e.target.value; });          // 케이크 이름 직접 입력
     $('img-close').addEventListener('click', () => this.closeImageModal());
     $('img-modal').addEventListener('click', e => { if (e.target.id === 'img-modal') this.closeImageModal(); });
@@ -56,6 +76,7 @@ class Game {
     i = Math.max(0, Math.min(STAGES.length - 1, i));
     const cur = this.state.stageIndex, ctx = this.ctx;
     if (this.entered && STAGES[cur].exit) STAGES[cur].exit(ctx);
+    sfx.stopAll(); this.closeConfirm();
     if (i < cur) for (let j = STAGES.length - 1; j > i; j--) STAGES[j].resetFields && STAGES[j].resetFields(ctx);   // 뒤에서부터 되돌려야 가장 이른 스냅샷이 마지막에 복원된다
     if ((i === 0 && this.entered) || (cur === 0 && i > 0 && this.entered)) { this.restartData(); }       // 메인 화면의 대표 케이크 데이터는 시작/다시 만들기 때 지운다
     this.ctx.forward = i > cur;
@@ -74,7 +95,7 @@ class Game {
     this.world.rollingPin.visible = false; this.world.spatula.visible = false;
     if (!s.intro) ui.setStep(this.state.stageIndex, CRAFT_COUNT, s.name);
     s.enter && s.enter(ctx);
-    ui.setNav({ nextLabel: s.nextLabel, nextEnabled: false, prevVisible: this.state.stageIndex > 1, resetVisible: !s.result && !s.noReset });
+    ui.setNav({ nextLabel: s.nextLabel, nextEnabled: false, prevVisible: this.state.stageIndex > 1 && !isSealed(this.state.dough), resetVisible: !s.result && !s.noReset });
   }
   resetStage() {
     const s = this.stage; s.exit && s.exit(this.ctx);
@@ -82,12 +103,60 @@ class Game {
     for (let j = STAGES.length - 1; j >= this.state.stageIndex; j--) STAGES[j].resetFields && STAGES[j].resetFields(this.ctx);
     this.enterStage(false);
   }
-  restartData() { this.state.resetAll(); this.world.mixVisual.reset(); this.world.dough.group.rotation.y = 0; this.world.path.clear(); this.engine.resetOrbit(); }
+  restartData() { this.guide.reset(); this.state.resetAll(); this.world.mixVisual.reset(); this.world.dough.group.rotation.y = 0; this.world.path.clear(); this.engine.resetOrbit(); }
   restart() { this.goTo(0); }
 
   showResult(r) {
-    this.result = r; document.getElementById('res-name').value = this.state.dough.name || ''; this.ui.showResult(true);      // 기본 이름은 미리 채우지 않는다(플레이스홀더만)
+    this.result = r; ensureCreation(this.state.dough); document.getElementById('res-name').value = this.state.dough.name || '';      // 기본 이름은 미리 채우지 않는다(플레이스홀더만)
+    this.drawResult(); this.ui.showResult(true);
   }
+  // 완성 케이크 상태에 맞춘 결과 화면: 선택 전 / 전시 중 / 전시 완료
+  drawResult(error = '') {
+    const $ = id => document.getElementById(id), fate = this.state.dough.fate, done = fate === 'exhibited', pending = fate === 'exhibition_pending';
+    $('res-done').hidden = !done; $('btn-mine').hidden = !done; $('res-name').hidden = done; $('res-fate').hidden = done;
+    $('res-name').disabled = pending; $('btn-exhibit').disabled = pending; $('btn-eat').disabled = pending; $('btn-again').disabled = pending;
+    $('btn-exhibit').textContent = pending ? '전시하는 중…' : error ? '다시 전시하기' : '전시하기';
+    $('res-error').textContent = error; $('res-error').hidden = !error;
+  }
+  confirm(title, text, yes, run) {
+    const $ = id => document.getElementById(id);
+    $('confirm-title').textContent = title; $('confirm-text').textContent = text; $('confirm-yes').textContent = yes; this.confirmRun = run;
+    $('confirm-modal').classList.remove('hidden');
+  }
+  closeConfirm() { this.confirmRun = null; const m = document.getElementById('confirm-modal'); if (m) m.classList.add('hidden'); }
+  askExhibit() { if (this.state.dough.fate === 'completed') this.confirm('케이크를 전시할까요?', '전시한 케이크는 잘라서 먹을 수 없어요.', '전시하기', () => this.exhibit()); }
+  askEat() { if (this.state.dough.fate === 'completed') this.confirm('케이크를 잘라 먹을까요?', '잘라 먹는 케이크는 전시할 수 없어요.', '잘라서 먹기', () => this.eat()); }
+  eat() { if (transition(this.state.dough, 'eating')) this.goTo(EAT_INDEX); }
+  // 전시: 상태를 먼저 '등록 중'으로 바꿔 중복 요청·먹기를 막고, 서버가 성공을 돌려준 뒤에만 '전시됨'
+  async exhibit() {
+    const d = this.state.dough; if (!transition(d, 'exhibition_pending')) return;
+    this.drawResult(); let error = '';
+    try {
+      const image = await this.makeThumbnail();
+      const { id } = await galleryApi.submit({ creationId: d.creationId, name: this.getName(), flavor: d.flavor || 'plain', shape: d.shape || 'round', ...image });
+      d.galleryId = id; transition(d, 'exhibited');
+    } catch (e) {
+      console.error(e); transition(d, 'completed'); error = (e && e.kind && e.message) || '전시하지 못했어요. 다시 시도해 주세요';
+    }
+    if (d !== this.state.dough || !this.stage.result) return;
+    this.drawResult(error); if (!error) this.ui.celebrate('전시장에 전시했어요!', 'success');
+  }
+  // 전시용 정사각 이미지(글씨 없음). WebP 를 못 만드는 브라우저는 JPEG, 500KB 를 넘으면 품질을 낮춘다
+  async makeThumbnail() {
+    await new Promise(r => requestAnimationFrame(() => r()));
+    const canvas = composeThumbnail(this.engine, this.world, GALLERY.imageSize);
+    const encode = (type, q) => new Promise(r => canvas.toBlob(r, type, q));
+    let type = 'image/webp', blob = null;
+    for (const q of [0.9, 0.8, 0.65, 0.5]) {
+      blob = await encode(type, q);
+      if (!blob || blob.type !== type) { type = 'image/jpeg'; blob = await encode(type, q); }
+      if (blob && blob.size <= 480 * 1024) break;
+    }
+    if (!blob) throw new Error('thumbnail');
+    const url = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(blob); });
+    return { imageBase64: url.slice(url.indexOf(',') + 1), imageType: type };
+  }
+  openGallery(focusId) { sfx.stopAll(); this.gallery.open(focusId); }
   getName() { const v = document.getElementById('res-name').value.trim(); return v || defaultName(this.state.dough); }      // 비워 두면 저장·공유에만 맛 이름
 
   // ── 이미지 저장 / 공유 ──
@@ -120,9 +189,10 @@ class Game {
     const s = this.stage, ctx = this.ctx, ui = this.ui, d = this.state.dough;
     s.update && s.update(dt, ctx);
     this.world.update(dt, t, d);
+    this.guide.update(dt, s, ctx);
     if (!s.intro) {
       ui.setHint(typeof s.title === 'function' ? s.title(ctx) : (s.title || ''), s.hint(ctx)); ui.setMeters(s.meters(ctx));
-      ui.setNav({ nextLabel: s.nextLabel, nextEnabled: !!s.canNext(ctx), prevVisible: this.state.stageIndex > 1, resetVisible: !s.result && !s.noReset });
+      ui.setNav({ nextLabel: s.nextLabel, nextEnabled: !!s.canNext(ctx), prevVisible: this.state.stageIndex > 1 && !isSealed(d), resetVisible: !s.result && !s.noReset });
     }
   }
 }
