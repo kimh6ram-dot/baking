@@ -307,16 +307,19 @@ export class MatField {
     const ri = Math.ceil(0.22 / PX), ci = Math.round(gi(px + mx)), cj = Math.round(gi(pz + mz));
     for (let j = Math.max(0, cj - ri); j <= Math.min(N - 1, cj + ri); j++) for (let i = Math.max(0, ci - ri); i <= Math.min(N - 1, ci + ri); i++) { const d = Math.hypot(cx(i) - px - mx, cx(j) - pz - mz); if (d < 0.22) { const p = j * N + i; if (this.Dg[p] > 0.06) this.Ee[p] = clamp(this.Ee[p] + 0.004 * (1 - d / 0.22), -0.2, 0.2); } }
   }
-  // 밀대: 가로 선분(길이 2*halfL) 아래의 반죽을 gMin 까지 누르고, 눌린 질량은 진행 방향(앞쪽)으로 밀려나 면적이 늘어난다 (보존)
-  roll(cxp, czp, dz, halfL = 1.1, gMin = 0.15, hw = 0.12) {
-    const sgn = dz >= 0 ? 1 : -1, ci = Math.round(gi(cxp)), cj = Math.round(gi(czp)), ri = Math.ceil(halfL / PX), rj = Math.ceil((hw + 0.08) / PX), nz = (x, z) => Math.sin(x * 6.1 + z * 3.3) * 0.5 + Math.sin(z * 8.7 - x * 4.1 + 1.7) * 0.5; let any = 0;
+  // 밀대: 선분(길이 2*halfL) 아래의 반죽을 gMin 까지 누르고, 눌린 질량은 진행 방향(앞쪽)으로 밀려나 면적이 늘어난다 (보존)
+  //  기본은 가로(x축) 밀대가 z 방향으로 진행. horiz=true 면 밀대가 z축에 놓여 x 방향으로 진행(dz 자리에 x 이동량)
+  roll(cxp, czp, dz, halfL = 1.1, gMin = 0.15, hw = 0.12, horiz = false) {
+    const sgn = dz >= 0 ? 1 : -1, ci = Math.round(gi(cxp)), cj = Math.round(gi(czp)), ri = Math.ceil((horiz ? hw + 0.08 : halfL) / PX), rj = Math.ceil((horiz ? halfL : hw + 0.08) / PX), nz = (x, z) => Math.sin(x * 6.1 + z * 3.3) * 0.5 + Math.sin(z * 8.7 - x * 4.1 + 1.7) * 0.5; let any = 0;
     for (let j = Math.max(1, cj - rj); j <= Math.min(N - 2, cj + rj); j++) for (let i = Math.max(1, ci - ri); i <= Math.min(N - 2, ci + ri); i++) {
-      const x = cx(i), z = cx(j), u = Math.abs(x - cxp), v = Math.abs(z - czp); if (u > halfL) continue;
+      const x = cx(i), z = cx(j), u = horiz ? Math.abs(z - czp) : Math.abs(x - cxp), v = horiz ? Math.abs(x - cxp) : Math.abs(z - czp); if (u > halfL) continue;
       const w = (1 - ss(halfL - 0.25, halfL, u)) * (1 - ss(hw * 0.6, hw + 0.08, v)), p = j * N + i, h = this.Dg[p], tgt = gMin * (1 + 0.1 * nz(x, z)); if (w <= 0) continue; if (h > 0.03) this.rolled = true; if (h <= tgt) continue;      // 목표 두께에 위치별 변화 → 균일한 판이 되지 않음
       const dy = (h - tgt) * w * clamp(Math.abs(dz) * 3.2, 0.05, 0.3); this.Dg[p] -= dy; any += dy;                                       // 한 번 지나가면 조금씩만 얇아진다(여러 번 밀어야 펴짐)
-      const lat = (x - cxp) / halfL, fo = 0.2 + 0.2 * (0.5 + 0.5 * nz(x * 1.7, z * 1.3)); this.splat(this.Dg, x + lat * 0.07, z + sgn * fo, dy * 0.72); this.splat(this.Dg, x + (lat >= 0 ? 1 : -1) * (0.1 + 0.08 * (0.5 + 0.5 * nz(z, x))), z + sgn * 0.05, dy * 0.28);      // 눌린 반죽은 진행 방향·바깥으로 불규칙하게 퍼진다
+      const lat = ((horiz ? z - czp : x - cxp)) / halfL, fo = 0.2 + 0.2 * (0.5 + 0.5 * nz(x * 1.7, z * 1.3)), side = (lat >= 0 ? 1 : -1) * (0.1 + 0.08 * (0.5 + 0.5 * nz(z, x)));
+      if (horiz) { this.splat(this.Dg, x + sgn * fo, z + lat * 0.07, dy * 0.72); this.splat(this.Dg, x + sgn * 0.05, z + side, dy * 0.28); }
+      else { this.splat(this.Dg, x + lat * 0.07, z + sgn * fo, dy * 0.72); this.splat(this.Dg, x + side, z + sgn * 0.05, dy * 0.28); }      // 눌린 반죽은 진행 방향·바깥으로 불규칙하게 퍼진다
     }
-    if (any > 0) this.smoothFootprint(cxp, czp, halfL, hw + 0.1);
+    if (any > 0) { if (horiz) this.smoothFootprint(cxp, czp, hw + 0.1, halfL); else this.smoothFootprint(cxp, czp, halfL, hw + 0.1); }
     this.dirty = true; return any;
   }
   // 밀대가 지난 자리의 주름·요철을 평평하게 정돈(이웃 평균으로 약하게, 보존). 가장자리(빈 이웃)는 건드리지 않는다

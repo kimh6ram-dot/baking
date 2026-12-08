@@ -13,13 +13,13 @@ const SUB = 0.12;           // 한 번에 처리하는 최대 이동 거리 (입
 const T = { tool: 'hand', done: false };
 function finishDough(ctx) { if (T.done) return; T.done = true; ctx.ui.celebrate('반죽 완성!'); }
 const kn = { down: false, pos: null, still: 0, gather: 0, dist: 0 };      // 손: 잡은 위치, gather=처음 도마에 올렸을 때 뭉치는 시간
-const rs = { prev: null, init: 0 };                                       // 밀대: init=밀기 시작할 때의 두께(cm)
+const rs = { prev: null, init: 0, horiz: false, sx: 0, sz: 0 };                                       // 밀대: init=밀기 시작할 때의 두께(cm)
 
 const F = ctx => ctx.world.mixVisual.field;
 const PIN_SVG = '<svg viewBox="0 0 44 24" width="34" height="20"><rect x="1" y="10" width="7" height="4" rx="2" fill="#B5804A"/><rect x="36" y="10" width="7" height="4" rx="2" fill="#B5804A"/><rect x="7" y="3" width="30" height="18" rx="6" fill="#DDB57C" stroke="#8A5A2A" stroke-width="1.5"/></svg>';
 const ground = (ctx, e, y = BOARD_TOP + 0.2) => ctx.engine.groundAt(ctx.engine.ndc(e), y);
 // 밀대 중심선 아래 반죽 표면 높이 (반죽 밖이면 도마 위)
-function pinContactY(ctx, x, z) { const f = F(ctx); let m = 0; for (const dx of [-0.8, -0.4, 0, 0.4, 0.8]) m = Math.max(m, f.heightAt(x + dx, z)); return Math.max(0.02, m); }
+function pinContactY(ctx, x, z, horiz = rs.horiz) { const f = F(ctx); let m = 0; for (const d of [-0.8, -0.4, 0, 0.4, 0.8]) m = Math.max(m, horiz ? f.heightAt(x, z + d) : f.heightAt(x + d, z)); return Math.max(0.02, m); }
 
 function setTool(ctx, t) {
   T.tool = t; kn.down = false; kn.pos = null; rs.prev = null;
@@ -32,7 +32,7 @@ export const doughStage = {
   view: { look: [0, 0.15, 0.2], pitch: 58, fitW: 3.6 },
   layout: { bowl: false, mix: false },
   title: '반죽을 치대세요',
-  hint: () => (T.tool === 'hand' ? '꾹 누르거나 잡고 끌어요' : '밀대를 위아래로 밀어요'),
+  hint: () => (T.tool === 'hand' ? '꾹 누르거나 잡고 끌어요' : '밀대를 상하좌우로 밀어요'),
   meters: ctx => (T.tool === 'roll' ? [{ label: '반죽 두께', text: `${F(ctx).thicknessCm().toFixed(1)}cm` }] : []),
   canNext: ctx => { const d = ctx.state.dough; return d.knead >= 0.25 || d.roll >= 0.25; },     // 조금이라도 반죽하거나 밀었으면 다음으로
   nextLabel: '모양 만들기 →',
@@ -79,7 +79,7 @@ export const doughStage = {
     down(ctx, e) {
       const f = F(ctx);
       if (T.tool === 'hand') { const p = ground(ctx, e); if (p && f.doughAt(p.x, p.z, 0.32)) { kn.down = true; kn.pos = { x: p.x, z: p.z }; kn.still = 0; sfx.play('squish'); } return; }
-      const p = ctx.engine.groundAt(ctx.engine.ndc(e), BOARD_TOP); rs.prev = p; kn.dist = 0; kn.gather = 0; if (!rs.init) rs.init = f.thicknessCm(); if (p) ctx.world.toolTarget.set(p.x, BOARD_TOP + pinContactY(ctx, p.x, p.z), p.z);
+      const p = ctx.engine.groundAt(ctx.engine.ndc(e), BOARD_TOP); rs.prev = p; rs.sx = rs.sz = 0; kn.dist = 0; kn.gather = 0; if (!rs.init) rs.init = f.thicknessCm(); if (p) ctx.world.toolTarget.set(p.x, BOARD_TOP + pinContactY(ctx, p.x, p.z), p.z);
     },
     move(ctx, e) {
       const d = ctx.state.dough, f = F(ctx);
@@ -98,18 +98,21 @@ export const doughStage = {
       }
       const p = ctx.engine.groundAt(ctx.engine.ndc(e), BOARD_TOP), w = ctx.world;
       if (!p || !rs.prev) { rs.prev = p; return; }
-      // 밀대는 항상 가로(x축)로 놓이고, 위아래(z) 이동량만큼만 반죽을 민다. 좌우 이동은 밀대를 옮길 뿐 반죽을 누르지 않는다.
-      const vx = p.x - rs.prev.x, vz = p.z - rs.prev.z, dz = Math.abs(vz);
-      w.toolYawTarget = 0;
+      // 밀대는 움직이는 방향에 수직으로 놓인다: 위아래로 움직이면 가로 밀대로 세로 방향을, 좌우로 움직이면 세로 밀대로 가로 방향을 민다. 방향이 분명히 바뀔 때만 전환(떨림 방지)
+      const vx = p.x - rs.prev.x, vz = p.z - rs.prev.z;
+      rs.sx = rs.sx * 0.7 + Math.abs(vx); rs.sz = rs.sz * 0.7 + Math.abs(vz);
+      if (!rs.horiz && rs.sx > rs.sz * 1.8 + 0.02) rs.horiz = true; else if (rs.horiz && rs.sz > rs.sx * 1.8 + 0.02) rs.horiz = false;
+      const hz = rs.horiz, dz = Math.abs(hz ? vx : vz), vm = hz ? vx : vz;
+      w.toolYawTarget = hz ? Math.PI / 2 : 0;
       if (dz < 0.004) { rs.prev = p; w.toolTarget.set(p.x, BOARD_TOP + pinContactY(ctx, p.x, p.z), p.z); return; }
       const n = Math.ceil(dz / SUB); let topY = 0;
-      for (let s = 1; s <= n; s++) { const fr = s / n; f.roll(rs.prev.x + vx * fr, rs.prev.z + vz * fr, vz / n); topY = Math.max(topY, pinContactY(ctx, rs.prev.x + vx * fr, rs.prev.z + vz * fr)); }
+      for (let s = 1; s <= n; s++) { const fr = s / n; f.roll(rs.prev.x + vx * fr, rs.prev.z + vz * fr, vm / n, 1.1, 0.15, 0.12, hz); topY = Math.max(topY, pinContactY(ctx, rs.prev.x + vx * fr, rs.prev.z + vz * fr)); }
       rs.prev = p; d.knead = clamp(d.knead + dz * 0.01);
       if (topY > 0.03) sfx.hold('roll', clamp(0.45 + dz * 6));
       w.toolTarget.set(p.x, BOARD_TOP + Math.max(topY, pinContactY(ctx, p.x, p.z), 0.02), p.z);      // 밀대는 닿은 반죽 표면 높이에 맞춰 오르내린다 (공중에 뜨지 않음)
-      w.rollingPin.userData.inner.rotation.x += vz / 0.24;          // 구르듯 회전 (이동 방향 기준)
+      w.rollingPin.userData.inner.rotation.x += vm / 0.24;          // 구르듯 회전 (이동 방향 기준)
     },
-    up(ctx) { kn.down = false; kn.pos = null; rs.prev = null; const d = ctx.state.dough; if (d.knead >= 0.8 || d.roll >= 0.7) finishDough(ctx); },
-    cancel() { kn.down = false; kn.pos = null; rs.prev = null; },
+    up(ctx) { kn.down = false; kn.pos = null; rs.prev = null; rs.horiz = false; ctx.world.toolYawTarget = 0; const d = ctx.state.dough; if (d.knead >= 0.8 || d.roll >= 0.7) finishDough(ctx); },
+    cancel() { kn.down = false; kn.pos = null; rs.prev = null; rs.horiz = false; },
   },
 };

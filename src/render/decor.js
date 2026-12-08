@@ -13,13 +13,14 @@ export const PENS = {
   white: { name: '화이트 펜', color: '#F6EFE6' },
   strawberryPen: { name: '딸기 펜', color: '#F28CA5' },
   matchaPen: { name: '말차 펜', color: '#8DB85C' },
+  bluePen: { name: '블루 펜', color: '#5B8FE0' },
   cream: { name: '생크림', color: '#FFF3DA' },
   spatula: { name: '스패츌러', color: '#C8CDD6' },
 };
 export const CREAM_R = 0.11;          // 생크림 기본 반지름 (펜 0.045 보다 훨씬 두껍다)
 export const PEN_R = 0.03;
 export const PEN_SIZES = [{ id: 'thin', name: '가늘게', r: 0.016, dot: 5 }, { id: 'mid', name: '보통', r: PEN_R, dot: 10 }, { id: 'thick', name: '굵게', r: 0.05, dot: 17 }];
-export const PEN_COLORS = ['choco', 'strawberryPen', 'white', 'matchaPen'];
+export const PEN_COLORS = ['choco', 'strawberryPen', 'white', 'matchaPen', 'bluePen'];
 export const CREAM_COLORS = [{ id: 'vanilla', name: '바닐라', color: '#FFF3DA' }, { id: 'pink', name: '딸기', color: '#FFD2DE' }, { id: 'mint', name: '민트', color: '#CDEFD8' }, { id: 'lavender', name: '라벤더', color: '#E2D5FA' }];
 const CREAM_SHADE = new THREE.Color(0.93, 0.9, 0.86);      // 별 깍지 골 부분의 음영(크림 색에 곱한다)
 export const SPRINKLE_COLORS = ['#F2678F', '#FFFFFF', '#FFD23F', '#5CC46A', '#FF9248', '#FFFFFF', '#F2678F', '#FFD23F'];   // 분홍·노랑·초록·흰색 위주의 선명한 컬러 스프링클(회색빛 가루 아님)
