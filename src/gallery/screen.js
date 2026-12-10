@@ -1,6 +1,7 @@
 // 케이크 전시장 화면: 목록(최신순/인기순) → 상세(좋아요·공유). 데이터는 api.js 만 사용한다.
 // 사용자가 입력한 문자열(케이크 이름)은 항상 textContent / 속성으로만 넣는다(HTML 로 해석하지 않음).
 import { galleryApi, SORTS } from './api.js';
+import { shelfArt } from './shelfArt.js';
 import { FLAVORS } from '../state/dough.js';
 
 const SHAPE_NAMES = { round: '원형', bread: '식빵', heart: '하트', star: '별', bear: '곰돌이', cat: '고양이', rabbit: '토끼', cloud: '구름', free: '자유 모양' };
@@ -29,30 +30,47 @@ export class GalleryScreen {
     this.grid = el('div', 'gal-grid');
     this.status = el('div', 'gal-status');
     this.more = button('btn sub gal-more', '더 보기', () => this.load(this.page + 1));
-    this.scroll.append(this.grid, this.status, this.more);
+    const stall = el('div', 'gal-stall'); stall.append(el('div', 'gal-awning'), this.grid, el('div', 'gal-base'));
+    this.scroll.append(this.status, stall, this.more);
 
     this.view = el('div', 'gal-detail hidden');
     this.root.append(head, this.tabs, ...(mode ? [mode] : []), this.scroll, this.view);
+    window.addEventListener('resize', () => { if (this.opened) this.fillSlots(); });
   }
 
   get opened() { return !this.root.classList.contains('hidden'); }
   open(focusId) {
-    this.root.classList.remove('hidden'); this.sort = 'new'; this.closeDetail();
+    this.root.classList.remove('hidden'); this.sort = 'new'; this.closeDetail(); this.dress();
     return this.load(0).then(() => { if (focusId) return this.openById(focusId); return null; });
   }
   close() { this.token++; this.closeDetail(); this.root.classList.add('hidden'); this.onClose && this.onClose(); }
   setSort(sort) { if (!SORTS[sort] || (sort === this.sort && this.state !== 'error')) return null; this.sort = sort; return this.load(0); }
 
+  // 매대 그림(처음 열 때 한 번)
+  dress() {
+    for (const [key, url] of Object.entries(shelfArt())) this.root.style.setProperty('--art-' + key, `url(${url})`);
+  }
+  // 마지막 줄의 남는 자리와 최소 3단을 빈 받침대로 채워 매대 모양을 유지한다
+  fillSlots() {
+    for (const s of this.grid.querySelectorAll('.gal-slot')) s.remove();
+    const cols = getComputedStyle(this.grid).gridTemplateColumns.split(' ').length, n = this.items.length;
+    for (let i = n; i < Math.max(3, Math.ceil(n / cols)) * cols; i++) {
+      const slot = el('div', (i + Math.floor(i / cols)) % 2 ? 'gal-slot dome' : 'gal-slot'); slot.setAttribute('aria-hidden', 'true');
+      slot.append(el('div', 'gal-niche'), el('div', 'gal-plank')); this.grid.append(slot);
+    }
+  }
+
   async load(page) {
     const token = ++this.token; this.page = page; this.state = 'loading';
     for (const b of this.tabs.children) b.classList.toggle('on', b.dataset.sort === this.sort);
     if (!page) { this.items = []; this.grid.textContent = ''; this.scroll.scrollTop = 0; }
-    this.more.hidden = true; this.showStatus('불러오는 중이에요…');
+    this.more.hidden = true; this.showStatus('불러오는 중이에요…'); this.fillSlots();
     try {
       const { items, more } = await galleryApi.list(this.sort, page);
       if (token !== this.token) return;
       const fresh = items.filter(v => !this.items.some(o => o.id === v.id));
       this.items.push(...fresh); for (const item of fresh) this.grid.append(this.card(item));
+      this.fillSlots();
       this.more.hidden = !more; this.state = 'ready';
       this.showStatus(this.items.length ? '' : '아직 전시된 케이크가 없어요');
       const mine = await galleryApi.myLikes(fresh.map(v => v.id)).catch(() => []);
@@ -88,7 +106,8 @@ export class GalleryScreen {
     const card = el('article', 'gal-card'); card.dataset.id = item.id;
     const open = button('gal-open', null, () => this.openDetail(item));
     const img = el('img'); img.src = item.image; img.alt = item.name; img.loading = 'lazy'; img.decoding = 'async';
-    open.append(img, el('span', 'gal-name', item.name));
+    const niche = el('span', 'gal-niche'); niche.append(img);
+    open.append(niche, el('span', 'gal-plank'), el('span', 'gal-name', item.name));
     card.append(open, this.likeButton(item));
     return card;
   }
@@ -117,7 +136,8 @@ export class GalleryScreen {
     const meta = el('p', 'gal-meta', [flavorName(item.flavor), SHAPE_NAMES[item.shape], dateText(item.createdAt)].filter(Boolean).join(' · '));
     const row = el('div', 'gal-actions');
     row.append(this.likeButton(item), button('btn sub', '공유하기', () => this.share(item)), button('btn main', '닫기', () => this.closeDetail()));
-    const box = el('div', 'gal-box'); box.append(img, el('h3', null, item.name), meta, row);
+    const niche = el('div', 'gal-niche'); niche.append(img);
+    const box = el('div', 'gal-box'); box.append(niche, el('div', 'gal-plank'), el('h3', null, item.name), meta, row);
     this.view.append(box); this.view.classList.remove('hidden');
   }
   closeDetail() { this.detail = null; if (this.view) { this.view.classList.add('hidden'); this.view.textContent = ''; } }

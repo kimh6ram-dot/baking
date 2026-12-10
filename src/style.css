@@ -134,8 +134,9 @@ a.btn { display: inline-flex; }
 .overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; padding: calc(var(--pt) + 10px) var(--pr) calc(var(--pb) + 14px) var(--pl); }
 .overlay.hidden { display: none; }
 .overlay > * { pointer-events: auto; }
-#app.in-intro #top, #app.in-intro #bottom, #app.in-intro #meters { display: none; }
-#intro { padding-top: var(--pt); }                    /* 메인 카피 박스 윗선 = 다음 화면 설명 박스(#hud-center) 윗선 */
+#app.in-intro #bottom, #app.in-intro #meters { display: none; }
+#app.in-intro #btn-prev, #app.in-intro #hud-mid { display: none; }            /* 메인 화면: 상단엔 소리 버튼만 */
+#intro { padding-top: calc(var(--pt) + 56px); }                    /* 메인 카피 박스 윗선 = 다음 화면 설명 박스(#hud-center) 윗선 */
 .title-block { text-align: center; pointer-events: none; background: #fff; border: 1px solid var(--border); border-radius: 2px; padding: 18px 24px 18px; max-width: 100%; word-break: keep-all; }
 .title-block small { display: none; }
 .title-block h1 { font-size: clamp(22px, 6.6vw, 30px); line-height: 1.25; font-weight: 800; color: var(--text); }
@@ -194,31 +195,53 @@ a.btn { display: inline-flex; }
 .eat-tools .btn.sel { background: #000; color: #fff; }
 
 /* ── 케이크 전시장 ── */
-.gallery { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: #fff; }
+.gallery { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: radial-gradient(110% 80% at 50% 40%, rgba(255,214,160,.12), rgba(70,30,6,.32)), var(--art-wood) 0 0 / 400px 400px, #C98F57; }
 .gallery.hidden, .gallery .hidden, .gallery [hidden] { display: none; }
 .gal-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: var(--gap-btn); padding: var(--pt) var(--pr) 12px var(--pl); }
 .gal-back { width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 20px; }
-.gal-title { text-align: center; } .gal-title h2 { font-size: 20px; font-weight: 800; } .gal-title p { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--muted); word-break: keep-all; }
+.gal-title { justify-self: center; max-width: 100%; text-align: center; background: #fff; border: 1px solid #000; border-radius: 2px; padding: 13px 18px 14px; } .gal-title h2 { font-size: 18px; line-height: 1.35; font-weight: 800; color: #000; } .gal-title p { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--muted); word-break: keep-all; }
 .gal-tabs { display: flex; justify-content: center; gap: var(--gap); padding: 0 var(--pr) 12px var(--pl); }
 .gal-tabs .btn { height: 44px; min-height: 44px; width: 120px; }
 .gal-tabs .btn.on { background: #000; color: #fff; }
-.gal-mode { text-align: center; font-size: 12px; font-weight: 700; padding: 0 var(--pr) 8px var(--pl); }
-.gal-scroll { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 var(--pr) var(--pb) var(--pl); }
-.gal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 960px; margin: 0 auto; }
+.gal-mode { align-self: center; background: #fff; border: 1px solid #000; border-radius: 2px; font-size: 12px; font-weight: 700; padding: 4px 8px; margin-bottom: 12px; }
+.gal-scroll { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 12px var(--pb); }
+.gal-status { width: fit-content; max-width: calc(100% - 24px); margin: 0 auto 12px; padding: 10px 16px; background: #fff; border: 1px solid #000; border-radius: 2px; text-align: center; font-size: 14px; font-weight: 600; color: var(--muted); }
+.gal-status:empty, .gal-status[hidden] { display: none; }
+.gal-status .btn { margin-top: 16px; }
+/* 매대: 둥근 나무 기둥 · 크림빛 선반 · 차양 · 하부장(모두 3D 렌더). 칸 사이 가로 간격 0 → 선반이 한 줄로 이어진다 */
+.gal-stall { position: relative; max-width: 1000px; margin: 0 auto; filter: drop-shadow(0 14px 14px rgba(60,28,6,.28)); }
+.gal-awning { position: relative; z-index: 4; height: 76px; margin: 0 0 -36px; background: var(--art-awning) 0 0 / 128px 96px round no-repeat; }
+.gal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 0; padding: 48px 20px 20px; background: repeating-linear-gradient(0deg, rgba(190,138,72,.14) 0 1px, transparent 1px 9px), #F2DAAA; box-shadow: inset 0 36px 24px -14px rgba(90,44,10,.26), inset 20px 0 20px -16px rgba(90,44,10,.22), inset -20px 0 20px -16px rgba(90,44,10,.22); position: relative; }
+.gal-grid::before, .gal-grid::after { content: ''; position: absolute; top: -24px; bottom: -4px; width: 20px; background: var(--art-pillar) center / 100% 100% no-repeat; z-index: 3; }
+.gal-grid::before { left: 0; } .gal-grid::after { right: 0; }
+.gal-base { position: relative; z-index: 3; display: flex; justify-content: center; align-items: center; gap: 24px; height: 56px; margin: -4px -6px 0; padding: 0 28px; background: var(--art-plinth) center / 100% 100% no-repeat, #C9762F; }
+.gal-base::before, .gal-base::after { content: ''; flex: 1; max-width: 220px; height: 28px; border-radius: 8px; background: radial-gradient(circle at 50% 50%, #F4E7CC 0 4px, transparent 5px), linear-gradient(#C0702C, #AE5F22); box-shadow: inset 0 2px 0 rgba(255,214,160,.35), inset 0 -2px 3px rgba(70,30,6,.3); }
 @media (min-width: 700px) { .gal-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (min-width: 1000px) { .gal-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.gal-card { display: flex; flex-direction: column; border: 1px solid #000; border-radius: 2px; overflow: hidden; min-width: 0; }
-.gal-open { display: flex; flex-direction: column; background: #fff; border: 0; padding: 0; min-width: 0; }
-.gal-open img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
-.gal-name { display: block; width: 100%; padding: 8px; font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.gal-like { height: 44px; background: #fff; border: 0; border-top: 1px solid var(--soft-border); font-size: 14px; font-weight: 700; }
-.gal-like.on { background: #000; color: #fff; }
-.gal-status { text-align: center; padding: 40px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
-.gal-status .btn { margin-top: 16px; }
+.gal-card, .gal-slot { display: flex; flex-direction: column; min-width: 0; }
+.gal-open { display: flex; flex-direction: column; background: none; border: 0; padding: 0; min-width: 0; }
+.gal-niche { display: block; position: relative; margin: 0 4px; aspect-ratio: 1; }
+.gal-niche img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* 작품 칸: 반투명 돔 + 작은 손잡이 */
+.gal-card .gal-niche, .gal-box .gal-niche { isolation: isolate; margin-top: 10px; background: #FFF6E4; border: 3px solid rgba(255,255,255,.7); border-bottom: 0; border-radius: 45% 45% 0 0 / 38% 38% 0 0; box-shadow: 0 0 0 1px rgba(110,70,30,.22); }
+.gal-card .gal-niche img, .gal-box .gal-niche img { mix-blend-mode: multiply; border-radius: inherit; }
+.gal-card .gal-niche::before, .gal-box .gal-niche::before { content: ''; position: absolute; left: 50%; top: -10px; width: 12px; height: 10px; margin-left: -6px; border-radius: 50%; background: #E3B65A; box-shadow: inset -2px -2px 0 rgba(120,80,20,.25); }
+.gal-card .gal-niche::after, .gal-box .gal-niche::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(105deg, transparent 8%, rgba(255,255,255,.4) 11%, rgba(255,255,255,0) 18%); }
+.gal-slot .gal-niche { margin-top: 10px; background: var(--art-stand) center bottom / 84% no-repeat; }
+.gal-slot.dome .gal-niche { background-image: var(--art-dome); }
+.gal-plank { display: block; width: 100%; height: 36px; margin-top: -6px; background: var(--art-shelf, linear-gradient(#F3D9A6 0 40%, #BB6827 0)) 0 0 / 100% 100% no-repeat; position: relative; z-index: 1; }
+.gal-plank::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 14px; background: linear-gradient(rgba(90,44,10,.2), rgba(90,44,10,0)); pointer-events: none; }
+/* 선반에 놓인 이름표: 게임 UI 와 같은 흰 박스 + 검은 테두리 */
+.gal-name { display: block; position: relative; z-index: 2; margin: -4px 12px 0; padding: 8px; background: #fff; border: 1px solid #000; border-bottom: 0; border-radius: 2px 2px 0 0; font-size: 14px; font-weight: 700; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gal-like { height: 44px; background: #fff; border: 0; font-size: 14px; font-weight: 700; }
+.gal-card .gal-like { position: relative; z-index: 2; margin: 0 12px; border: 1px solid #000; border-top: 1px solid var(--soft-border); border-radius: 0 0 2px 2px; }
+.gal-like.on, .gal-card .gal-like.on { background: #000; color: #fff; }
 .gal-more { display: flex; margin: 16px auto 0; }
-.gal-detail { position: absolute; inset: calc(var(--pt) + 56px) 0 0 0; background: #fff; overflow-y: auto; touch-action: pan-y; padding: 12px var(--pr) var(--pb) var(--pl); }
+.gal-detail { position: absolute; inset: calc(var(--pt) + 76px) 0 0 0; z-index: 3; background: radial-gradient(110% 80% at 50% 40%, rgba(255,214,160,.12), rgba(70,30,6,.32)), var(--art-wood) 0 0 / 400px 400px, #C98F57; overflow-y: auto; touch-action: pan-y; padding: 16px var(--pr) var(--pb) var(--pl); }
 .gal-box { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 440px; margin: 0 auto; text-align: center; }
-.gal-photo { display: block; width: 100%; max-height: 56vh; max-height: 56dvh; aspect-ratio: 1; object-fit: contain; border: 1px solid var(--soft-border); }
-.gal-box h3 { font-size: 20px; font-weight: 800; word-break: break-all; } .gal-meta { font-size: 13px; font-weight: 600; color: var(--muted); }
+.gal-box .gal-niche { width: min(100% - 8px, 50vh); width: min(100% - 8px, 50dvh); margin: 12px auto 0; flex: none; }
+.gal-box .gal-plank { margin-top: -6px; flex: none; }
+.gal-photo { object-fit: contain; }
+.gal-box h3 { align-self: center; max-width: 100%; padding: 8px 16px; background: #fff; border: 1px solid #000; border-radius: 2px; font-size: 20px; font-weight: 800; word-break: break-all; } .gal-meta { align-self: center; padding: 4px 8px; background: #fff; border: 1px solid #000; border-radius: 2px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .gal-actions { display: flex; gap: var(--gap); } .gal-actions > * { flex: 1; min-width: 0; height: 48px; min-height: 48px; padding: 0 4px; }
 .gal-actions .gal-like { border: 1px solid #000; border-radius: 2px; }

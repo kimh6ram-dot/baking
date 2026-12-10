@@ -55,6 +55,7 @@ class Game {
     ui.el.reset.addEventListener('click', () => this.resetStage());
     const $ = id => document.getElementById(id);
     $('btn-save').addEventListener('click', () => this.onSave());
+    if (import.meta.env.DEV) import('./devExport.js').then(m => m.mountSaveButton(this));      // 개발자 전용 3D 데이터 저장 버튼(배포 빌드에는 들어가지 않는다)
     $('btn-share').addEventListener('click', () => this.onShare());
     $('btn-again').addEventListener('click', () => this.restart());
     $('btn-exhibit').addEventListener('click', () => this.askExhibit());
