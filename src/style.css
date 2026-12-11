@@ -201,7 +201,7 @@ a.btn { display: inline-flex; }
 .eat-tools .btn.sel { background: #000; color: #fff; }
 
 /* ── 케이크 전시장 ── */
-.gallery { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: radial-gradient(110% 80% at 50% 40%, rgba(255,214,160,.12), rgba(70,30,6,.32)), var(--art-wood) 0 0 / 400px 400px, #C98F57; }
+.gallery { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: radial-gradient(120% 70% at 50% 0%, rgba(255,251,240,.9), rgba(255,251,240,0) 70%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .33 0 0 0 0 .18 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), #EFE5D4; }
 .gallery.hidden, .gallery .hidden, .gallery [hidden] { display: none; }
 .gal-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: var(--gap-btn); padding: var(--pt) var(--pr) 12px var(--pl); }
 .gal-back { width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 20px; }
@@ -213,21 +213,27 @@ a.btn { display: inline-flex; }
 .gal-sorts .btn { width: 96px; } .gal-cols .btn { width: 44px; flex: none; display: flex; align-items: center; justify-content: center; }
 .gal-tabs .btn.on { background: #000; color: #fff; }
 .gal-mode { align-self: center; background: #fff; border: 1px solid #000; border-radius: 2px; font-size: 12px; font-weight: 700; padding: 4px 8px; margin-bottom: 12px; }
-.gal-scroll { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 12px var(--pb); }
+.gal-scroll { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 12px var(--pb); scrollbar-width: none; }
+.gal-scroll::-webkit-scrollbar { display: none; }
+.gal-scroll:focus-visible { outline: 2px solid #000; outline-offset: -2px; }
 .gal-status { width: fit-content; max-width: calc(100% - 24px); margin: 0 auto 12px; padding: 10px 16px; background: #fff; border: 1px solid #000; border-radius: 2px; text-align: center; font-size: 14px; font-weight: 600; color: var(--muted); }
 .gal-status:empty, .gal-status[hidden] { display: none; }
 .gal-status .btn { margin-top: 16px; }
-/* 매대: 둥근 나무 기둥 · 크림빛 선반 · 차양 · 하부장(모두 3D 렌더). 칸 사이 가로 간격 0 → 선반이 한 줄로 이어진다 */
-.gal-stall { position: relative; max-width: 1000px; margin: 0 auto; filter: drop-shadow(0 14px 14px rgba(60,28,6,.28)); }
-.gal-awning { position: relative; z-index: 4; height: 76px; margin: 0 0 -36px; background: var(--art-awning) 0 0 / 128px 96px round no-repeat; }
-.gal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 0; padding: 48px 20px 20px; background: repeating-linear-gradient(0deg, rgba(190,138,72,.14) 0 1px, transparent 1px 9px), #F2DAAA; box-shadow: inset 0 36px 24px -14px rgba(90,44,10,.26), inset 20px 0 20px -16px rgba(90,44,10,.22), inset -20px 0 20px -16px rgba(90,44,10,.22); position: relative; }
-.gal-grid::before, .gal-grid::after { content: ''; position: absolute; top: -24px; bottom: -4px; width: 20px; background: var(--art-pillar) center / 100% 100% no-repeat; z-index: 3; }
-.gal-grid::before { left: 0; } .gal-grid::after { right: 0; }
-.gal-base { position: relative; z-index: 3; display: flex; justify-content: center; align-items: center; gap: 24px; height: 56px; margin: -4px -6px 0; padding: 0 28px; background: var(--art-plinth) center / 100% 100% no-repeat, #C9762F; }
-.gal-base::before, .gal-base::after { content: ''; flex: 1; max-width: 220px; height: 28px; border-radius: 8px; background: radial-gradient(circle at 50% 50%, #F4E7CC 0 4px, transparent 5px), linear-gradient(#C0702C, #AE5F22); box-shadow: inset 0 2px 0 rgba(255,214,160,.35), inset 0 -2px 3px rgba(70,30,6,.3); }
+/* 매대: 원목 프레임·선반 + 크림색 안벽 + 차양 + 하단 받침. 칸 사이 가로 간격 0 → 선반이 한 줄로 이어진다 */
+.gal-stall { position: relative; max-width: 1000px; margin: 8px auto 0; filter: drop-shadow(0 10px 12px rgba(96,64,32,.2)); }
+/* 차양 그림 높이(72px)와 상자 높이가 같아야 둥근 아랫단이 잘리지 않는다 */
+.gal-awning { position: relative; z-index: 4; height: 72px; margin: 0 0 -32px; background: var(--art-awning) 0 0 / 128px 72px round no-repeat; pointer-events: none; }
+.gal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; padding: 40px 18px 8px; background: #F3E8D0; box-shadow: inset 14px 0 14px -12px rgba(110,74,36,.28), inset -14px 0 14px -12px rgba(110,74,36,.28); position: relative; }
+.gal-grid::before, .gal-grid::after { content: ''; position: absolute; top: -20px; bottom: -4px; width: 18px; background: var(--art-pillar) center / 100% 100% no-repeat, #A67448; z-index: 3; }
+.gal-grid::before { left: 0; box-shadow: 3px 0 6px rgba(80,48,18,.24); } .gal-grid::after { right: 0; box-shadow: -3px 0 6px rgba(80,48,18,.24); }
+/* 하단: 평평한 받침 + 한 단 넓은 아래 몰딩 */
+.gal-base { position: relative; z-index: 3; height: 24px; margin: -4px -5px 12px; background: var(--art-plinth) center / 100% 100% no-repeat, #A67448; }
+.gal-base::after { content: ''; position: absolute; top: 100%; left: -3px; right: -3px; height: 10px; border-radius: 0 0 2px 2px; background: linear-gradient(rgba(70,40,14,.3), rgba(70,40,14,.1) 45%, rgba(70,40,14,.3)), var(--art-plinth) center / 100% 100% no-repeat, #96683E; box-shadow: inset 0 2px 0 rgba(255,232,196,.35); }
 .gal-stall[data-cols="5"] .gal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .gal-stall[data-cols="5"] .gal-niche { margin-left: 2px; margin-right: 2px; }
 .gal-stall[data-cols="5"] .gal-plank { height: 24px; }
+/* 선반 칸마다 위 선반의 그늘 → 은은한 간접조명 → 안벽 순으로 이어진다(작품 이미지에는 필터를 걸지 않는다) */
+.gal-grid > * { padding-top: 6px; padding-bottom: 12px; background: linear-gradient(rgba(120,84,44,.2), rgba(120,84,44,0) 7px), linear-gradient(rgba(255,251,236,.95), rgba(255,247,224,.5) 34%, rgba(255,247,224,0) 62%, rgba(150,110,66,.06)); }
 .gal-card, .gal-slot { display: flex; flex-direction: column; min-width: 0; }
 .gal-open { display: flex; flex-direction: column; background: none; border: 0; padding: 0; min-width: 0; }
 .gal-niche { display: block; position: relative; margin: 0 4px; aspect-ratio: 1; }
@@ -239,18 +245,21 @@ a.btn { display: inline-flex; }
 .gal-card .gal-niche::after, .gal-box .gal-niche::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(105deg, transparent 8%, rgba(255,255,255,.4) 11%, rgba(255,255,255,0) 18%); }
 .gal-slot .gal-niche { margin-top: 10px; background: var(--art-stand) center bottom / 84% no-repeat; }
 .gal-slot.dome .gal-niche { background-image: var(--art-dome); }
-.gal-plank { display: block; width: 100%; height: 36px; margin-top: -6px; background: var(--art-shelf, linear-gradient(#F3D9A6 0 40%, #BB6827 0)) 0 0 / 100% 100% no-repeat; position: relative; z-index: 1; }
-.gal-plank::after { content: ''; position: absolute; top: 100%; left: 0; right: 0; height: 14px; background: linear-gradient(rgba(90,44,10,.2), rgba(90,44,10,0)); pointer-events: none; }
-/* 선반에 놓인 이름표: 게임 UI 와 같은 흰 박스 + 검은 테두리 */
-.gal-name { display: block; position: relative; z-index: 2; margin: -4px 12px 0; padding: 8px; background: #fff; border: 1px solid #000; border-bottom: 0; border-radius: 2px 2px 0 0; font-size: 14px; font-weight: 700; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gal-plank { display: block; width: calc(100% + 1px); height: 32px; margin-top: -6px; background: var(--art-shelf, linear-gradient(#D6AE76 0 40%, #A67448 0)) 0 0 / 100% 100% no-repeat; position: relative; z-index: 1; }      /* +1px: 칸 사이 실틈 방지 */
+.gal-plank::after { content: ''; position: absolute; top: 100%; left: 0; right: 1px; height: 12px; background: linear-gradient(rgba(96,60,24,.28), rgba(96,60,24,0)); pointer-events: none; }
+/* 선반에 놓인 이름표: 흰빛 바탕 + 얇은 검은 테두리의 작은 표 */
+.gal-name { display: block; position: relative; z-index: 2; margin: -4px 10px 0; padding: 5px 6px 0; background: #FFFDF7; border: 1px solid #000; border-bottom: 0; border-radius: 2px 2px 0 0; font-size: 13px; line-height: 17px; font-weight: 700; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gal-like { height: 44px; background: #fff; border: 0; font-size: 14px; font-weight: 700; }
 .gal-card .gal-like { position: relative; z-index: 2; margin: 0 12px; border: 1px solid #000; border-top: 1px solid var(--soft-border); border-radius: 0 0 2px 2px; }
 .gal-like.on, .gal-card .gal-like.on { background: #000; color: #fff; }
-/* 좁은 칸: 이름표·좋아요를 작게 */
-.gal-stall .gal-card .gal-name { margin: -4px 4px 0; padding: 8px 4px; font-size: 12px; }
-.gal-stall .gal-card .gal-like { margin: 0 4px; padding: 0; min-height: 36px; height: 36px; font-size: 12px; }
+/* 목록의 좋아요: 보이는 높이는 낮게, 누르는 영역은 아래로 넓혀 40px */
+.gal-stall .gal-card .gal-like { margin: 0 10px; padding: 0; min-height: 26px; height: 26px; background: #FFFDF7; border-top: 0; font-size: 12px; }
+.gal-stall .gal-card .gal-like.on { background: #000; }
+.gal-stall .gal-card .gal-like::after { content: ''; position: absolute; left: 0; right: 0; top: 0; bottom: -14px; }
+.gal-stall[data-cols="5"] .gal-card .gal-name { margin-left: 3px; margin-right: 3px; padding-left: 3px; padding-right: 3px; font-size: 11px; }
+.gal-stall[data-cols="5"] .gal-card .gal-like { margin: 0 3px; }
 .gal-more { display: flex; margin: 16px auto 0; }
-.gal-detail { position: absolute; inset: calc(var(--pt) + 76px) 0 0 0; z-index: 3; background: radial-gradient(110% 80% at 50% 40%, rgba(255,214,160,.12), rgba(70,30,6,.32)), var(--art-wood) 0 0 / 400px 400px, #C98F57; overflow-y: auto; touch-action: pan-y; padding: 16px var(--pr) var(--pb) var(--pl); }
+.gal-detail { position: absolute; inset: calc(var(--pt) + 76px) 0 0 0; z-index: 3; background: radial-gradient(120% 70% at 50% 0%, rgba(255,251,240,.9), rgba(255,251,240,0) 70%), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .33 0 0 0 0 .18 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), #EFE5D4; overflow-y: auto; touch-action: pan-y; padding: 16px var(--pr) var(--pb) var(--pl); }
 .gal-box { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 440px; margin: 0 auto; text-align: center; }
 .gal-box .gal-niche { width: min(100% - 8px, 50vh); width: min(100% - 8px, 50dvh); margin: 12px auto 0; flex: none; }
 .gal-box .gal-plank { margin-top: -6px; flex: none; }

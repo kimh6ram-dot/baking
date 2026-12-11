@@ -36,7 +36,7 @@ export class GalleryScreen {
     this.tabs.append(sorts, this.colTabs);
     const mode = galleryApi.mode === 'remote' ? null : el('p', 'gal-mode', '시험 모드 · 이 화면에서만 보여요');
 
-    this.scroll = el('div', 'gal-scroll');
+    this.scroll = el('div', 'gal-scroll'); this.scroll.tabIndex = 0; this.scroll.setAttribute('aria-label', '전시된 케이크 목록');      // 스크롤바를 숨겨도 키보드로 넘길 수 있게
     this.grid = el('div', 'gal-grid');
     this.status = el('div', 'gal-status');
     this.more = button('btn sub gal-more', '더 보기', () => this.load(this.page + 1));
@@ -67,11 +67,12 @@ export class GalleryScreen {
   dress() {
     for (const [key, url] of Object.entries(shelfArt())) this.root.style.setProperty('--art-' + key, `url(${url})`);
   }
-  // 마지막 줄의 남는 자리와 최소 3단을 빈 받침대로 채워 매대 모양을 유지한다
+  // 마지막 줄의 남는 자리는 빈 받침대로 채우고, 빈 선반은 한 줄만 덧붙인다(더 불러올 작품이 있으면 덧붙이지 않는다)
   fillSlots() {
     for (const s of this.grid.querySelectorAll('.gal-slot')) s.remove();
     const cols = getComputedStyle(this.grid).gridTemplateColumns.split(' ').length, n = this.items.length;
-    for (let i = n; i < Math.max(3, Math.ceil(n / cols)) * cols; i++) {
+    const rows = Math.max(1, Math.ceil(n / cols) + (n && this.more.hidden ? 1 : 0));
+    for (let i = n; i < rows * cols; i++) {
       const slot = el('div', (i + Math.floor(i / cols)) % 2 ? 'gal-slot dome' : 'gal-slot'); slot.setAttribute('aria-hidden', 'true');
       slot.append(el('div', 'gal-niche'), el('div', 'gal-plank')); this.grid.append(slot);
     }
@@ -87,8 +88,7 @@ export class GalleryScreen {
       if (token !== this.token) return;
       const fresh = items.filter(v => !this.items.some(o => o.id === v.id));
       this.items.push(...fresh); for (const item of fresh) this.grid.append(this.card(item));
-      this.fillSlots();
-      this.more.hidden = !more; this.state = 'ready';
+      this.more.hidden = !more; this.fillSlots(); this.state = 'ready';
       this.showStatus(this.items.length ? '' : '아직 전시된 케이크가 없어요');
       const mine = await galleryApi.myLikes(fresh.map(v => v.id)).catch(() => []);
       if (token !== this.token) return;
