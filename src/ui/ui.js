@@ -19,7 +19,6 @@ export class UI {
     if (vis(this.el.resultBox)) bottom = Math.max(bottom, H - this.el.resultBox.getBoundingClientRect().top + 6);
     return { top, bottom };
   }
-  introInsets() { const H = window.innerHeight, t = document.querySelector('#intro .title-block'), b = document.getElementById('btn-start'); return { top: t ? t.getBoundingClientRect().bottom + 6 : 0, bottom: b ? H - b.getBoundingClientRect().top + 6 : 0 }; }
   setIf(key, el, prop, val) { if (this.cache[key] !== val) { this.cache[key] = val; el[prop] = val; } }
   buildDots(n) {
     this.el.dots.innerHTML = ''; for (let i = 0; i < n; i++) { const s = document.createElement('i'); this.el.dots.appendChild(s); }
@@ -70,6 +69,10 @@ export class UI {
     clearTimeout(this.popTimer); this.popTimer = setTimeout(() => el.classList.remove('show'), 1900);
   }
   hideBakePop() { const el = document.getElementById('bake-pop'); if (el) el.classList.remove('show'); clearTimeout(this.popTimer); }
-  showIntro(on) { this.el.intro.classList.toggle('hidden', !on); this.el.app.classList.toggle('in-intro', on); }
+  // 메인 화면에서는 3D 장면(#view)을 미리보기 상자 안으로 옮기고, 게임을 시작하면 다시 전체 화면으로 돌려놓는다(캔버스 크기·aspect 는 엔진의 ResizeObserver 가 맞춘다)
+  showIntro(on) {
+    this.el.intro.classList.toggle('hidden', !on); this.el.app.classList.toggle('in-intro', on);
+    const view = $('view'), box = on ? $('intro-preview') : this.el.app; if (view.parentElement !== box) box.prepend(view);
+  }
   showResult(on) { this.el.result.classList.toggle('hidden', !on); this.el.app.classList.toggle('in-result', on); }
 }

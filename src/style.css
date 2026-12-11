@@ -130,19 +130,21 @@ a.btn { display: inline-flex; }
 @keyframes g-updown { 0%, 100% { transform: translateY(-24px); } 50% { transform: translateY(24px); } }
 #app.in-intro #guide, #app.in-result #guide { display: none; }
 
-/* ── 메인 화면: 3D 장면 위에 제목 + 시작 버튼 ── */
-.overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; align-items: center; pointer-events: none; padding: calc(var(--pt) + 10px) var(--pr) calc(var(--pb) + 14px) var(--pl); }
+/* ── 메인 화면: 흰 바탕 + 테두리 있는 3D 미리보기 + 제목 + 버튼 ('한 번에 주차하세요' INTRO 레이아웃과 같은 값) ── */
+.overlay { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; background: #fff; padding: 32px 20px 28px; overflow-y: auto; touch-action: pan-y; }
 .overlay.hidden { display: none; }
-.overlay > * { pointer-events: auto; }
+.overlay::before { content: ""; flex: 1 0 0; }
+.overlay::after { content: ""; flex: 2 0 0; }
+.overlay > * { width: 100%; max-width: 320px; flex-shrink: 0; text-align: center; word-break: keep-all; }
+#intro-preview { position: relative; height: 200px; border: 1px solid #000; overflow: hidden; }
+.intro-title { margin-top: 22px; min-height: 37px; font-size: 28px; font-weight: 800; line-height: 1.3; }
+.intro-sub { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.5; }
+.intro-sub span { white-space: nowrap; }
+#app.in-intro { background: #fff; }
 #app.in-intro #bottom, #app.in-intro #meters { display: none; }
 #app.in-intro #btn-prev, #app.in-intro #hud-mid { display: none; }            /* 메인 화면: 상단엔 소리 버튼만 */
-#intro { padding-top: calc(var(--pt) + 56px); }                    /* 메인 카피 박스 윗선 = 다음 화면 설명 박스(#hud-center) 윗선 */
-.title-block { text-align: center; pointer-events: none; background: #fff; border: 1px solid var(--border); border-radius: 2px; padding: 18px 24px 18px; max-width: 100%; word-break: keep-all; }
-.title-block small { display: none; }
-.title-block h1 { font-size: clamp(22px, 6.6vw, 30px); line-height: 1.25; font-weight: 800; color: var(--text); }
-.title-block p { margin-top: 14px; font-size: 14px; font-weight: 600; color: var(--muted); line-height: 1.5; }
-#intro { padding-bottom: calc(var(--pb) + 20px); }
-.btn.big { width: 100%; max-width: var(--content-width); font-size: 17px; padding: 0; height: 54px; }
+#app.in-intro #top { max-width: 430px; margin: 0 auto; }
+@media (max-height: 640px) { .overlay { padding: 16px 20px 20px; } #intro-preview { height: 150px; } .intro-title { margin-top: 12px; font-size: 24px; } }
 
 /* ── 결과 화면: 케이크를 가리지 않게 하단 중앙에 떠 있는 최소 UI ── */
 #result { position: absolute; left: 50%; bottom: var(--pb); transform: translateX(-50%); z-index: 4; width: min(var(--dock), calc(100% - var(--pl) - var(--pr))); }
@@ -182,7 +184,11 @@ a.btn { display: inline-flex; }
 @media (max-height: 560px) { #hint { display: none; } }
 
 /* ── 메인 버튼 묶음 · 확인창 ── */
-.intro-btns { display: flex; flex-direction: column; align-items: center; gap: var(--gap); width: 100%; }
+.intro-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 28px; }
+.intro-btns .btn { width: 100%; }
+.intro-btns .btn.main { height: 48px; min-height: 48px; }
+.intro-btns .btn.sub { height: 44px; min-height: 44px; }
+@media (max-height: 640px) { .intro-btns { margin-top: 20px; gap: 6px; } .intro-btns .btn.main { height: 42px; min-height: 42px; } .intro-btns .btn.sub { height: 40px; min-height: 40px; } }
 #confirm-modal h3 { font-size: 18px; font-weight: 800; text-align: center; word-break: keep-all; }
 #confirm-modal p { font-size: 14px; font-weight: 600; color: var(--muted); text-align: center; line-height: 1.5; word-break: keep-all; }
 

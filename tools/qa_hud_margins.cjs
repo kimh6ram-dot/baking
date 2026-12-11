@@ -15,7 +15,7 @@ const measure = (p, sel) => p.evaluate(sel => sel.flatMap(s => [...document.quer
       await L.shot(p, `hud_${name}_${tag}`);
     };
     const GAME = ['#btn-prev', '#hud-center', '#dots', '#views button', '#panel button', '#btn-reset', '#tool-slot button', '#btn-next'];
-    await check('main', ['#intro .title-block', '#btn-start']);
+    await check('main', ['#intro .intro-title', '#btn-start']);
     await p.click('#btn-start'); await p.waitForTimeout(2000); await check('ingredient', GAME);
     await p.evaluate(() => { __showcase.buildShowcaseBody(__game.ctx); __game.goTo(6, true); }); await p.waitForTimeout(2500); await check('decorate', GAME);
     c.ok(!errs.length, tag + ' 페이지 오류 없음 ' + errs.join('|')); await p.context().close();

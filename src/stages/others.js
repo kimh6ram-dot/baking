@@ -4,7 +4,7 @@ import { buildShowcase } from '../showcase.js';
 
 export const introStage = {
   id: 'intro', name: '시작', intro: true,
-  view: { look: [0, 0.45, 0.2], pitch: 46, fitW: 3.9, sway: 0.18 },
+  view: { look: [0, 0.35, 0.4], pitch: 46, fitW: 3.4, fitH: 2.95, sway: 0.18 },                 // 작은 미리보기 상자(320×200)에서 케이크가 크게 보이는 거리
   layout: { bowl: false, mix: false, paper: true },
   hint: () => '', meters: () => [], canNext: () => true, nextLabel: '시작',
   resetFields() {},

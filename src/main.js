@@ -26,7 +26,7 @@ class Game {
     this.world = new World(this.engine);
     this.result = null; this.guide = new Guide(this.engine); this.sfx = sfx;
     this.ctx = { state: this.state, engine: this.engine, world: this.world, ui: this.ui, game: this, onResult: r => this.showResult(r) };
-    this.ui.buildDots(CRAFT_COUNT); this.engine.insetsFn = () => (this.stage.intro ? this.ui.introInsets() : this.ui.insets());
+    this.ui.buildDots(CRAFT_COUNT); this.engine.insetsFn = () => (this.stage.intro ? { top: 0, bottom: 0 } : this.ui.insets());
     this.gallery = new GalleryScreen(document.getElementById('app'), { toast: m => this.ui.toast(m) });
     this.bindUI();
     bindPointer(this.engine.canvas, () => {
