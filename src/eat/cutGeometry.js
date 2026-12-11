@@ -30,10 +30,10 @@ export function toGeometry(mesh) {
   g.setIndex(mesh.index); if (!mesh.attrs.normal) g.computeVertexNormals(); g.computeBoundingSphere(); return g;
 }
 
-// 평면: 점 p0, 수평 법선 n. 반환 { sides: [+쪽, -쪽], segments: [[A, B]] }  A,B = { 속성이름: [값] }
-export function split(mesh, p0, n) {
+// 평면: 점 p0, 수평 법선 n (또는 field(x,z) 부호 거리로 곡면). 반환 { sides: [+쪽, -쪽], segments: [[A, B]] }  A,B = { 속성이름: [값] }
+export function split(mesh, p0, n, field) {
   const P = mesh.attrs.position.a, count = P.length / 3, dist = new Float64Array(count);
-  for (let i = 0; i < count; i++) { const d = (P[i * 3] - p0.x) * n.x + (P[i * 3 + 2] - p0.z) * n.z; dist[i] = Math.abs(d) < EPS ? EPS : d; }
+  for (let i = 0; i < count; i++) { const d = field ? field(P[i * 3], P[i * 3 + 2]) : (P[i * 3] - p0.x) * n.x + (P[i * 3 + 2] - p0.z) * n.z; dist[i] = Math.abs(d) < EPS ? EPS : d; }
   const names = Object.keys(mesh.attrs), cut = new Map();
   const crossing = (i, j) => {
     if (i > j) [i, j] = [j, i];
@@ -86,7 +86,7 @@ export function loops(segments) {
   return out;
 }
 
-const inPoly = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
+export const inPoly = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c; } return c; };
 
 // 단면 채우기. side 0(+쪽 조각)의 단면은 -n 을, side 1 은 +n 을 향한다. color 가 있으면 단면에도 이어받는다
 export function capMesh(segments, p0, n, side, colorSize = 0) {
@@ -118,14 +118,15 @@ export function capMesh(segments, p0, n, side, colorSize = 0) {
 }
 
 // 펴 바른 크림의 단면: 바깥면의 잘린 선에서 케이크 표면(base)까지 띠를 내려 크림 두께가 보이게 한다
-export function skinEdge(segments, n, side) {
-  const face = new THREE.Vector3(n.x, 0, n.z).multiplyScalar(side === 0 ? -1 : 1), mesh = { index: [], attrs: { position: { a: [], n: 3 }, normal: { a: [], n: 3 }, color: { a: [], n: 3 } } };
+export function skinEdge(segments, n, side, curve) {
+  const face = curve ? new THREE.Vector3() : new THREE.Vector3(n.x, 0, n.z).multiplyScalar(side === 0 ? -1 : 1), mesh = { index: [], attrs: { position: { a: [], n: 3 }, normal: { a: [], n: 3 }, color: { a: [], n: 3 } } };
   const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
   for (const [a, b] of segments) {
     if (!a.base || !b.base) continue;
     const quad = [a.position, b.position, b.base, a.base], id = mesh.attrs.position.a.length / 3;
+    if (curve) face.fromArray(curve.normal(curve.u(a.position[0], a.position[2])));
     quad.forEach((p, i) => {
-      const onPlane = i < 2 ? p : [p[0] - n.x * ((p[0] - a.position[0]) * n.x + (p[2] - a.position[2]) * n.z), p[1], p[2] - n.z * ((p[0] - a.position[0]) * n.x + (p[2] - a.position[2]) * n.z)];
+      const onPlane = i < 2 ? p : curve ? (([x, z]) => [x, p[1], z])(curve.project(p[0], p[2])) : [p[0] - n.x * ((p[0] - a.position[0]) * n.x + (p[2] - a.position[2]) * n.z), p[1], p[2] - n.z * ((p[0] - a.position[0]) * n.x + (p[2] - a.position[2]) * n.z)];
       const col = (i === 0 || i === 3 ? a : b).color || [1, 1, 1];
       mesh.attrs.position.a.push(...onPlane); mesh.attrs.normal.a.push(face.x, face.y, face.z); mesh.attrs.color.a.push(col[0], col[1], col[2]);
     });

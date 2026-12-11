@@ -2,19 +2,24 @@
 // 사용자가 입력한 문자열(케이크 이름)은 항상 textContent / 속성으로만 넣는다(HTML 로 해석하지 않음).
 import { galleryApi, SORTS } from './api.js';
 import { shelfArt } from './shelfArt.js';
-import { cakeLink, copyLink } from '../share/link.js';
-import { FLAVORS } from '../state/dough.js';
-
-const SHAPE_NAMES = { round: '원형', bread: '식빵', heart: '하트', star: '별', bear: '곰돌이', cat: '고양이', rabbit: '토끼', cloud: '구름', free: '자유 모양' };
+import { shareText, copyLink } from '../share/link.js';
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function button(cls, text, onClick) { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', onClick); return b; }
-const flavorName = f => (FLAVORS[f] ? FLAVORS[f].name : '');
 const dateText = t => (Number.isFinite(t) ? new Date(t).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric' }) : '');
 
+const COLS_KEY = 'ccojik-gallery-cols';
+// 보기 방식 아이콘: 가로 cols 개 × 세로 2개의 사각형
+function gridIcon(cols, size) {
+  const step = size + 2, w = cols * step - 2, h = step + size;
+  let rects = ''; for (let y = 0; y < 2; y++) for (let x = 0; x < cols; x++) rects += `<rect x="${x * step}" y="${y * step}" width="${size}" height="${size}"/>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
+}
+const savedCols = () => { try { return Number(localStorage.getItem(COLS_KEY)) === 5 ? 5 : 3; } catch (_) { return 3; } };
+
 export class GalleryScreen {
-  constructor(app, { toast, onClose }) {
-    this.toast = toast; this.onClose = onClose;
+  constructor(app, { toast, onClose, onMake }) {
+    this.toast = toast; this.onClose = onClose; this.onMake = onMake;
     this.root = el('section', 'gallery hidden'); this.root.id = 'gallery'; app.appendChild(this.root);
     this.sort = 'new'; this.page = 0; this.items = []; this.liked = new Set(); this.pending = new Set(); this.token = 0; this.detail = null; this.state = 'idle';
 
@@ -24,14 +29,18 @@ export class GalleryScreen {
     head.append(this.back, title, el('span', 'gal-spacer'));
 
     this.tabs = el('div', 'gal-tabs');
-    for (const [key, label] of [['new', '최신순'], ['popular', '인기순']]) { const b = button('btn sub', label, () => this.setSort(key)); b.dataset.sort = key; this.tabs.append(b); }
+    const sorts = el('div', 'gal-sorts');
+    for (const [key, label] of [['new', '최신순'], ['popular', '인기순']]) { const b = button('btn sub', label, () => this.setSort(key)); b.dataset.sort = key; sorts.append(b); }
+    this.colTabs = el('div', 'gal-cols');
+    for (const [n, size] of [[3, 6], [5, 4]]) { const b = button('btn sub', null, () => this.setCols(n)); b.dataset.cols = n; b.innerHTML = gridIcon(n, size); b.title = `${n}열로 보기`; b.setAttribute('aria-label', b.title); this.colTabs.append(b); }
+    this.tabs.append(sorts, this.colTabs);
     const mode = galleryApi.mode === 'remote' ? null : el('p', 'gal-mode', '시험 모드 · 이 화면에서만 보여요');
 
     this.scroll = el('div', 'gal-scroll');
     this.grid = el('div', 'gal-grid');
     this.status = el('div', 'gal-status');
     this.more = button('btn sub gal-more', '더 보기', () => this.load(this.page + 1));
-    const stall = el('div', 'gal-stall'); stall.append(el('div', 'gal-awning'), this.grid, el('div', 'gal-base'));
+    const stall = this.stall = el('div', 'gal-stall'); stall.append(el('div', 'gal-awning'), this.grid, el('div', 'gal-base'));
     this.scroll.append(this.status, stall, this.more);
 
     this.view = el('div', 'gal-detail hidden');
@@ -41,12 +50,19 @@ export class GalleryScreen {
 
   get opened() { return !this.root.classList.contains('hidden'); }
   open(focusId) {
-    this.root.classList.remove('hidden'); this.sort = 'new'; this.closeDetail(); this.dress();
+    this.root.classList.remove('hidden'); this.sort = 'new'; this.closeDetail(); this.dress(); this.setCols(savedCols());
     return this.load(0).then(() => { if (focusId) return this.openById(focusId); return null; });
   }
   close() { this.token++; this.closeDetail(); this.root.classList.add('hidden'); this.onClose && this.onClose(); }
   setSort(sort) { if (!SORTS[sort] || (sort === this.sort && this.state !== 'error')) return null; this.sort = sort; return this.load(0); }
 
+  // 가로 칸 수(3 또는 5). 고른 값은 이 브라우저에 기억한다
+  setCols(n) {
+    this.stall.dataset.cols = n;
+    for (const b of this.colTabs.children) { const on = Number(b.dataset.cols) === n; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+    try { localStorage.setItem(COLS_KEY, n); } catch (_) { /* 저장소 없음 */ }
+    this.fillSlots();
+  }
   // 매대 그림(처음 열 때 한 번)
   dress() {
     for (const [key, url] of Object.entries(shelfArt())) this.root.style.setProperty('--art-' + key, `url(${url})`);
@@ -63,7 +79,7 @@ export class GalleryScreen {
 
   async load(page) {
     const token = ++this.token; this.page = page; this.state = 'loading';
-    for (const b of this.tabs.children) b.classList.toggle('on', b.dataset.sort === this.sort);
+    for (const b of this.tabs.querySelectorAll('[data-sort]')) b.classList.toggle('on', b.dataset.sort === this.sort);
     if (!page) { this.items = []; this.grid.textContent = ''; this.scroll.scrollTop = 0; }
     this.more.hidden = true; this.showStatus('불러오는 중이에요…'); this.fillSlots();
     try {
@@ -134,13 +150,13 @@ export class GalleryScreen {
   openDetail(item) {
     this.detail = item; this.view.textContent = '';
     const img = el('img', 'gal-photo'); img.src = item.image; img.alt = item.name;
-    const meta = el('p', 'gal-meta', [flavorName(item.flavor), SHAPE_NAMES[item.shape], dateText(item.createdAt)].filter(Boolean).join(' · '));
     const row = el('div', 'gal-actions');
-    row.append(this.likeButton(item), button('btn sub', '공유하기', () => this.share(item)), button('btn main', '닫기', () => this.closeDetail()));
+    row.append(button('btn sub', '공유하기', () => this.share(item)), this.likeButton(item), button('btn main', '나도 만들기', () => this.onMake && this.onMake()));
+    const title = el('div', 'gal-name-row'); title.append(el('h3', null, item.name), el('span', 'gal-date', dateText(item.createdAt)));
     const niche = el('div', 'gal-niche'); niche.append(img);
-    const box = el('div', 'gal-box'); box.append(niche, el('div', 'gal-plank'), el('h3', null, item.name), meta, row);
+    const box = el('div', 'gal-box'); box.append(niche, el('div', 'gal-plank'), title, row);
     this.view.append(box); this.view.classList.remove('hidden');
   }
   closeDetail() { this.detail = null; if (this.view) { this.view.classList.add('hidden'); this.view.textContent = ''; } }
-  async share(item) { this.toast((await copyLink(cakeLink(item.id))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
+  async share(item) { this.toast((await copyLink(shareText(item.name, item.id))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
 }

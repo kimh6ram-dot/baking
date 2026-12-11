@@ -1,4 +1,4 @@
-// 잘라서 먹기: 꾸민 케이크를 실제 마우스로 자르고(두 번), 조각을 눌러 모두 먹는다.
+// 잘라서 먹기: 꾸민 케이크를 실제 마우스로 자르고(두 번), 조각을 한 입씩 눌러 모두 먹는다.
 //   QA_URL=http://localhost:5300/ node tools/qa_eat.cjs [모양] [맛] [touch]
 const L = require('./qa_lib.cjs'); const c = L.makeChecker();
 const SHAPE = process.argv[2] || 'round', FLAVOR = process.argv[3] || 'plain', TOUCH = process.argv[4] === 'touch', TAG = `eat_${SHAPE}_${FLAVOR}${TOUCH ? '_touch' : ''}`;
@@ -69,13 +69,19 @@ const SHAPE = process.argv[2] || 'round', FLAVOR = process.argv[3] || 'plain', T
     }
     return null;
   });
-  const total = (await dbg()).pieces; let ate = 0;
+  const total = (await dbg()).pieces; let ate = 0, taps = [];
+  const tris = () => p.evaluate(() => { const pc = __game.stage.debug().list[0]; let n = 0, nan = 0; pc.group.traverse(o => { if (!o.isMesh) return; for (const v of o.geometry.attributes.position.array) if (!Number.isFinite(v)) nan++; }); const b = pc.box; return { nan, size: (b.max.x - b.min.x) * (b.max.z - b.min.z), bites: pc.bites || 0 }; });
   for (let i = 0; i < total; i++) {
-    const q = await aim(); if (!q) break; const n = (await dbg()).pieces; await a.down(q); await a.up(); await p.waitForTimeout(200);
-    if ((await dbg()).pieces === n - 1) ate++; if (i === 0) await L.shot(p, TAG + '_5_eating');
+    const n = (await dbg()).pieces; let k = 0;
+    while ((await dbg()).pieces === n && k < 8) {
+      const q = await aim(); if (!q) break; await a.down(q); await a.up(); await p.waitForTimeout(700); k++;
+      if ((await dbg()).pieces === n) { const m = await tris(); if (m.nan) c.ok(false, '베어 문 메시에 NaN'); if (i === 0) await L.shot(p, TAG + '_5_bite' + k); }
+    }
+    taps.push(k); if ((await dbg()).pieces === n - 1) ate++;
     await p.waitForFunction(() => !__game.stage.debug().eating, null, { timeout: 40000 });
     if (i === 0) { c.ok((await dbg()).pieces === total - 1, '하나를 먹어도 나머지는 남음'); await L.shot(p, TAG + '_6_rest'); }
   }
+  c.ok(taps.every(k => k >= 2 && k <= 5), `조각마다 여러 입 ${taps.join(',')}`);
   c.ok(ate === total, `조각 ${ate}/${total}개 먹음`);
   await p.waitForFunction(() => __game.stage.debug().finished, null, { timeout: 30000 }).catch(() => {});
   await p.waitForTimeout(600); await L.shot(p, TAG + '_7_done');

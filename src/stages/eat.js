@@ -1,13 +1,14 @@
 // 잘라서 먹기: 완성한 케이크의 복사본을 실제로 잘라 조각을 하나씩 먹는다. 원본 케이크 데이터는 바꾸지 않는다.
 //  - 자르기: 한 손가락/왼쪽 버튼으로 선을 그으면 칼이 지나가며 그 선의 수직 평면으로 나뉜다 (두 손가락/우클릭 = 시점 회전)
-//  - 먹기: 조각을 누르면 들어 올려져 사라진다
+//  - 먹기: 조각을 누를 때마다 누른 쪽을 한 입씩 베어 먹는다(이빨 자국). 남은 게 작아지면 마지막 한 입에 사라진다
 import * as THREE from 'three';
 import { BOARD_TOP } from '../render/world.js';
-import { captureCake, buildPieceGroup, cutPiece } from '../eat/cakePieces.js';
+import { captureCake, buildPieceGroup, cutPiece, CRUMB } from '../eat/cakePieces.js';
+import { bitePiece } from '../eat/bite.js';
 import { transition } from '../state/creation.js';
 import { sfx } from '../audio/sfx.js';
 
-const MAX_PIECES = 8, CUT_TIME = 0.95, EAT_TIME = 1.0, GAP = 0.085;
+const MAX_PIECES = 8, CUT_TIME = 0.95, EAT_TIME = 1.0, GAP = 0.085, MAX_BITES = 5;
 let E = null;      // 이번 먹기 세션
 const ease = t => t * t * (3 - 2 * t), clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 
@@ -87,6 +88,27 @@ function eatPiece(ctx, piece) {
   sfx.play('fork');
 }
 
+// 부스러기: 베어 문 자리에서 튀어 떨어진다
+function spillCrumbs(at, color) {
+  const mat = new THREE.MeshLambertMaterial({ color });
+  for (let i = 0; i < 14; i++) {
+    const m = new THREE.Mesh(E.crumbGeo, mat); m.position.copy(at); m.scale.setScalar(0.5 + Math.random()); E.root.add(m);
+    E.crumbs.push({ m, t: 0, v: new THREE.Vector3((Math.random() - 0.5) * 1.4, 0.6 + Math.random() * 1.2, (Math.random() - 0.5) * 1.4) });
+  }
+  E.crumbMats.push(mat);
+}
+
+// 조각을 한 입. hit = 누른 지점(장면 좌표)
+function bite(ctx, piece, hit) {
+  const cam = ctx.engine.camera.position, mid = piece.box.getCenter(new THREE.Vector3()).add(piece.offset), top = piece.box.max.y;
+  const res = (piece.bites || 0) < MAX_BITES - 1 && bitePiece(piece, hit.x - piece.offset.x, hit.z - piece.offset.z, { x: cam.x - mid.x, z: cam.z - mid.z }, E.materials);
+  if (!res) { spillCrumbs(mid.setY(top), CRUMB[ctx.state.dough.flavor] || CRUMB.plain); eatPiece(ctx, piece); return; }
+  piece.bites = (piece.bites || 0) + 1;
+  refresh(ctx, piece);
+  spillCrumbs(new THREE.Vector3(res.x + piece.offset.x, top * 0.8, res.z + piece.offset.z), CRUMB[ctx.state.dough.flavor] || CRUMB.plain);
+  sfx.play('eat');
+}
+
 function setTool(ctx, tool) {
   E.tool = tool; E.drag = null; showGuide(null);
   document.querySelectorAll('#panel [data-eat]').forEach(b => b.classList.toggle('sel', b.dataset.eat === tool));
@@ -110,7 +132,7 @@ function drawPanel(ctx) {
 
 export const eatStage = {
   id: 'eat', name: '잘라서 먹기', freeOrbit: true, zoom: true, noReset: true, eat: true,
-  title: () => (E && E.finished ? '잘 먹었습니다!' : E && E.tool === 'eat' ? '먹고 싶은 조각을 눌러주세요' : '케이크를 잘라주세요.'),
+  title: () => (E && E.finished ? '잘 먹었습니다!' : E && E.tool === 'eat' ? '조각을 눌러 한 입씩 드세요' : '케이크를 잘라주세요.'),
   view: { look: [0, 0.4, 0.2], pitch: 52, fitW: 4.2 },
   layout: { bowl: false, mix: false, paper: true },
   hint: () => (E && E.finished ? '맛있게 즐겼어요' : E && E.tool === 'eat' ? '두 손가락 · 우클릭으로 돌려볼 수 있어요' : '칼로 원하는 방향을 그어보세요.'),
@@ -121,7 +143,7 @@ export const eatStage = {
     world.dough.group.rotation.y = 0; world.decor.setLit(false); world.decor.hideBag(); world.update(0, 0, d);
     const captured = captureCake(world, d);
     const root = new THREE.Group(); ctx.engine.scene.add(root); root.add(captured.plate);
-    E = { root, materials: captured.materials, pieces: [captured.cake], eating: [], tool: 'cut', drag: null, cut: null, cuts: 0, finished: false, knife: makeKnife(), guide: makeGuide() };
+    E = { root, materials: captured.materials, pieces: [captured.cake], eating: [], crumbs: [], crumbMats: [], crumbGeo: new THREE.TetrahedronGeometry(0.03), tool: 'cut', drag: null, cut: null, cuts: 0, finished: false, knife: makeKnife(), guide: makeGuide() };
     root.add(E.knife, E.guide); refresh(ctx, captured.cake); captured.cake.target = captured.cake.offset.clone();
     world.dough.group.visible = false; world.noContact = true;
     E.cutY = captured.cake.box.min.y + (captured.cake.box.max.y - captured.cake.box.min.y) * 0.7;
@@ -136,7 +158,8 @@ export const eatStage = {
     if (!E) return;
     ctx.engine.scene.remove(E.root);
     E.root.traverse(o => { if (o.userData.owned) o.geometry.dispose(); });
-    for (const m of [E.materials.cap, E.materials.edge]) { if (m.map) m.map.dispose(); m.dispose(); }
+    for (const m of [E.materials.cap, E.materials.edge, ...E.crumbMats]) { if (m.map) m.map.dispose(); m.dispose(); }
+    E.crumbGeo.dispose();
     E = null; ctx.ui.setPanel(null);
   },
   update(dt, ctx) {
@@ -160,6 +183,8 @@ export const eatStage = {
       if (bite.t >= 1) { E.root.remove(bite.piece.group); bite.piece.group.traverse(o => { if (o.userData.owned) o.geometry.dispose(); }); }
     }
     E.eating = E.eating.filter(b => b.t < 1);
+    for (const c of E.crumbs) { c.t += dt; c.v.y -= 6 * dt; c.m.position.addScaledVector(c.v, dt); c.m.rotation.x += 8 * dt; c.m.position.y = Math.max(BOARD_TOP + 0.02, c.m.position.y); if (c.m.position.y <= BOARD_TOP + 0.02) c.v.set(0, 0, 0); if (c.t > 0.9) E.root.remove(c.m); }
+    E.crumbs = E.crumbs.filter(c => c.t <= 0.9);
     if (!E.finished && !E.pieces.length && !E.eating.length) {
       E.finished = true; transition(ctx.state.dough, 'consumed'); drawPanel(ctx); ctx.ui.celebrate('잘 먹었습니다!', 'finish');
     }
@@ -173,7 +198,7 @@ export const eatStage = {
         E.root.updateMatrixWorld(true); ctx.engine.ray.setFromCamera(ndc, ctx.engine.camera);
         const first = ctx.engine.ray.intersectObjects(E.pieces.map(p => p.group), true)[0]; if (!first) return;
         let o = first.object; while (o && !o.userData.piece) o = o.parent;
-        if (o) eatPiece(ctx, o.userData.piece);
+        if (o) bite(ctx, o.userData.piece, first.point);
         return;
       }
       const p = ctx.engine.groundAt(ndc, E.cutY); if (p) E.drag = { a: p, b: p.clone() };

@@ -17,7 +17,7 @@ import { galleryApi } from './gallery/api.js';
 import { GALLERY } from './gallery/config.js';
 import { buildShowcaseBody } from './showcase.js';
 import { buildResultFile, composeThumbnail, isInAppBrowser } from './share/saveImage.js';
-import { cakeLink, copyLink } from './share/link.js';
+import { shareText, copyLink } from './share/link.js';
 
 class Game {
   constructor() {
@@ -28,7 +28,7 @@ class Game {
     this.result = null; this.guide = new Guide(this.engine); this.sfx = sfx;
     this.ctx = { state: this.state, engine: this.engine, world: this.world, ui: this.ui, game: this, onResult: r => this.showResult(r) };
     this.ui.buildDots(CRAFT_COUNT); this.engine.insetsFn = () => (this.stage.intro ? { top: 0, bottom: 0 } : this.ui.insets());
-    this.gallery = new GalleryScreen(document.getElementById('app'), { toast: m => this.ui.toast(m) });
+    this.gallery = new GalleryScreen(document.getElementById('app'), { toast: m => this.ui.toast(m), onMake: () => this.makeFromGallery() });
     this.bindUI();
     bindPointer(this.engine.canvas, () => {
       const stage = STAGES[this.state.stageIndex], st = stage.pointer || {};
@@ -107,6 +107,8 @@ class Game {
   }
   restartData() { this.guide.reset(); this.state.resetAll(); this.world.mixVisual.reset(); this.world.dough.group.rotation.y = 0; this.world.path.clear(); this.engine.resetOrbit(); }
   restart() { this.goTo(0); }
+  // 전시장의 '나도 만들기': 전시장을 닫고 새 케이크를 1단계부터
+  makeFromGallery() { this.gallery.close(); bgm.start(); if (this.state.stageIndex) this.restart(); this.goTo(1); }
 
   showResult(r) {
     this.result = r; ensureCreation(this.state.dough); document.getElementById('res-name').value = this.state.dough.name || '';      // 기본 이름은 미리 채우지 않는다(플레이스홀더만)
@@ -169,7 +171,7 @@ class Game {
     finally { this.imgBusy = false; }
   }
   async onSave() { const f = await this.makeImage(); if (f) this.openImageModal(f); }
-  async onShare() { this.ui.toast((await copyLink(cakeLink(this.state.dough.galleryId))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
+  async onShare() { this.ui.toast((await copyLink(shareText(this.getName(), this.state.dough.galleryId))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
   // 저장 미리보기: 다운로드 링크 + (인앱 브라우저/iOS 대비) 이미지 길게 눌러 저장
   openImageModal(f) {
     const $ = id => document.getElementById(id); this.closeImageModal(); this.imgFile = f;
