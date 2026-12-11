@@ -269,3 +269,5 @@ a.btn { display: inline-flex; }
  
 .gal-actions { display: flex; gap: var(--gap); } .gal-actions > * { flex: 1; min-width: 0; height: 48px; min-height: 48px; padding: 0 4px; }
 .gal-actions .gal-like { border: 1px solid #000; border-radius: 2px; }
+/* 좁은 화면의 3열: 이름이 덜 잘리게 이름표를 넓히고 글자를 한 단계 줄인다 */
+@media (max-width: 480px) { .gal-stall .gal-card .gal-name { margin-left: 4px; margin-right: 4px; padding-left: 2px; padding-right: 2px; font-size: 12px; } .gal-stall .gal-card .gal-like { margin-left: 4px; margin-right: 4px; } .gal-stall[data-cols="5"] .gal-card .gal-name { font-size: 11px; } }
