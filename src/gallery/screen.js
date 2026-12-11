@@ -2,6 +2,7 @@
 // 사용자가 입력한 문자열(케이크 이름)은 항상 textContent / 속성으로만 넣는다(HTML 로 해석하지 않음).
 import { galleryApi, SORTS } from './api.js';
 import { shelfArt } from './shelfArt.js';
+import { cakeLink, copyLink } from '../share/link.js';
 import { FLAVORS } from '../state/dough.js';
 
 const SHAPE_NAMES = { round: '원형', bread: '식빵', heart: '하트', star: '별', bear: '곰돌이', cat: '고양이', rabbit: '토끼', cloud: '구름', free: '자유 모양' };
@@ -141,11 +142,5 @@ export class GalleryScreen {
     this.view.append(box); this.view.classList.remove('hidden');
   }
   closeDetail() { this.detail = null; if (this.view) { this.view.classList.add('hidden'); this.view.textContent = ''; } }
-  async share(item) {
-    const url = location.origin + location.pathname + '?cake=' + encodeURIComponent(item.id);
-    try {
-      if (navigator.share) { await navigator.share({ title: item.name, text: `${item.name} 🎂 #CCOJIKPLAY`, url }); return; }
-      await navigator.clipboard.writeText(url); this.toast('링크를 복사했어요');
-    } catch (e) { if (!e || e.name !== 'AbortError') this.toast('공유하지 못했어요'); }
-  }
+  async share(item) { this.toast((await copyLink(cakeLink(item.id))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
 }

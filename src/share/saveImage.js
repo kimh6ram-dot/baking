@@ -44,9 +44,3 @@ export async function buildResultFile(engine, world, info) {
   const canvas = composeResultImage(engine, world, info), blob = await canvasToBlob(canvas);
   return { blob, url: URL.createObjectURL(blob), file: new File([blob], 'ccojik-cake.png', { type: 'image/png' }) };
 }
-// 파일 공유 지원 여부 (Web Share Level 2)
-export function canShareFile(file) { try { return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [file] })); } catch (_) { return false; } }
-export async function shareFile(file, info) {
-  try { await navigator.share({ files: [file], title: info.title, text: `${info.title} 🎂 #CCOJIKPLAY` }); return 'shared'; }
-  catch (e) { return e && e.name === 'AbortError' ? 'cancel' : 'fail'; }
-}

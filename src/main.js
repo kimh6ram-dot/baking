@@ -16,7 +16,8 @@ import { GalleryScreen } from './gallery/screen.js';
 import { galleryApi } from './gallery/api.js';
 import { GALLERY } from './gallery/config.js';
 import { buildShowcaseBody } from './showcase.js';
-import { buildResultFile, composeThumbnail, canShareFile, shareFile, isInAppBrowser } from './share/saveImage.js';
+import { buildResultFile, composeThumbnail, isInAppBrowser } from './share/saveImage.js';
+import { cakeLink, copyLink } from './share/link.js';
 
 class Game {
   constructor() {
@@ -68,7 +69,7 @@ class Game {
     $('res-name').addEventListener('input', e => { this.state.dough.name = e.target.value; });          // 케이크 이름 직접 입력
     $('img-close').addEventListener('click', () => this.closeImageModal());
     $('img-modal').addEventListener('click', e => { if (e.target.id === 'img-modal') this.closeImageModal(); });
-    $('img-share').addEventListener('click', async () => { if (this.imgFile && (await shareFile(this.imgFile.file, { title: this.getName() })) === 'shared') this.closeImageModal(); });
+    $('img-share').addEventListener('click', () => this.onShare());
     window.addEventListener('contextmenu', e => e.preventDefault());
   }
 
@@ -168,16 +169,11 @@ class Game {
     finally { this.imgBusy = false; }
   }
   async onSave() { const f = await this.makeImage(); if (f) this.openImageModal(f); }
-  async onShare() {
-    const f = await this.makeImage(); if (!f) return;
-    if (canShareFile(f.file)) { const r = await shareFile(f.file, { title: this.getName() }); if (r === 'shared' || r === 'cancel') { URL.revokeObjectURL(f.url); return; } }
-    this.openImageModal(f);                                           // 파일 공유 미지원 → 저장 화면으로 대체
-  }
+  async onShare() { this.ui.toast((await copyLink(cakeLink(this.state.dough.galleryId))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
   // 저장 미리보기: 다운로드 링크 + (인앱 브라우저/iOS 대비) 이미지 길게 눌러 저장
   openImageModal(f) {
     const $ = id => document.getElementById(id); this.closeImageModal(); this.imgFile = f;
     $('img-prev').src = f.url; $('img-dl').href = f.url;
-    $('img-share').hidden = !canShareFile(f.file);
     $('img-hint').textContent = isInAppBrowser() ? '이미지를 길게 눌러 저장하세요, 저장이 안 되면 오른쪽 위 ⋯ 메뉴에서 “기본 브라우저로 열기”를 눌러주세요' : '“이미지 저장”을 누르거나, 이미지를 길게 눌러 저장하세요';
     $('img-modal').classList.remove('hidden');
   }
