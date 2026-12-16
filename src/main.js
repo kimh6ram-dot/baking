@@ -63,6 +63,8 @@ class Game {
     $('btn-eat').addEventListener('click', () => this.askEat());
     $('btn-mine').addEventListener('click', () => this.openGallery(this.state.dough.galleryId));
     $('btn-gallery').addEventListener('click', () => { bgm.start(); this.openGallery(); });
+    $('angle-yes').addEventListener('click', () => this.confirmAngle());
+    $('angle-no').addEventListener('click', () => this.endAngle());
     $('confirm-no').addEventListener('click', () => this.closeConfirm());
     $('confirm-modal').addEventListener('click', e => { if (e.target.id === 'confirm-modal') this.closeConfirm(); });
     $('confirm-yes').addEventListener('click', () => { const run = this.confirmRun; this.closeConfirm(); if (run) run(); });
@@ -87,7 +89,7 @@ class Game {
   }
   enterStage(instant) {
     const s = this.stage, ctx = this.ctx, ui = this.ui;
-    ui.showIntro(!!s.intro); ui.showResult(false); this.closeImageModal();
+    this.endAngle(); ui.showIntro(!!s.intro); ui.showResult(false); this.closeImageModal();
     if (!s.keepView) this.engine.resetOrbit();                       // 확대/회전은 꾸미기→결과에서만 유지
     this.engine.zoomEnabled = !!s.zoom; this.engine.setFree(s.freeOrbit);
     ui.setPanel(null); ui.setToolButton(null);
@@ -128,15 +130,33 @@ class Game {
     $('confirm-modal').classList.remove('hidden');
   }
   closeConfirm() { this.confirmRun = null; const m = document.getElementById('confirm-modal'); if (m) m.classList.add('hidden'); }
-  askExhibit() { if (this.state.dough.fate === 'completed') this.confirm('케이크를 전시할까요?', '전시한 케이크는 잘라서 먹을 수 없어요.', '전시하기', () => this.exhibit()); }
+  askExhibit() { if (this.state.dough.fate === 'completed') this.confirm('케이크를 전시할까요?', '전시한 케이크는 잘라서 먹을 수 없어요.', '전시하기', () => this.startAngle()); }
+  // 전시 각도 선택: 지금 보던 시점 그대로 시작해, 돌려 보며 전시장에 올라갈 이미지를 미리 확인한다
+  startAngle() {
+    if (this.state.dough.fate !== 'completed' || !this.stage.result) return;
+    this.angleMode = true; this.anglePrev = null; this.engine.fullPitch = true;
+    document.getElementById('angle').classList.remove('hidden'); this.ui.el.app.classList.add('in-angle');
+  }
+  endAngle() {
+    if (!this.angleMode) return; this.angleMode = false; this.engine.fullPitch = false;
+    document.getElementById('angle').classList.add('hidden'); this.ui.el.app.classList.remove('in-angle');
+  }
+  updateAnglePreview(now) {
+    const a = this.engine.viewAngle(), p = this.anglePrev;
+    if (p && Math.abs(p.az - a.az) < 1e-3 && Math.abs(p.pitch - a.pitch) < 0.05 || (p && now - p.t < 90)) return;
+    this.anglePrev = { ...a, t: now };
+    const c = document.getElementById('angle-prev'), g = c.getContext('2d');
+    g.drawImage(composeThumbnail(this.engine, this.world, c.width, a), 0, 0);
+  }
+  confirmAngle() { const view = this.engine.viewAngle(); this.endAngle(); this.exhibit(view); }
   askEat() { if (this.state.dough.fate === 'completed') this.confirm('케이크를 잘라 먹을까요?', '잘라 먹는 케이크는 전시할 수 없어요.', '잘라서 먹기', () => this.eat()); }
   eat() { if (transition(this.state.dough, 'eating')) this.goTo(EAT_INDEX); }
   // 전시: 상태를 먼저 '등록 중'으로 바꿔 중복 요청·먹기를 막고, 서버가 성공을 돌려준 뒤에만 '전시됨'
-  async exhibit() {
+  async exhibit(view) {
     const d = this.state.dough; if (!transition(d, 'exhibition_pending')) return;
     this.drawResult(); let error = '';
     try {
-      const image = await this.makeThumbnail();
+      const image = await this.makeThumbnail(view);
       const { id } = await galleryApi.submit({ creationId: d.creationId, name: this.getName(), flavor: d.flavor || 'plain', shape: d.shape || 'round', ...image });
       d.galleryId = id; transition(d, 'exhibited');
     } catch (e) {
@@ -146,9 +166,9 @@ class Game {
     this.drawResult(error); if (!error) this.ui.celebrate('전시장에 전시했어요!', 'success');
   }
   // 전시용 정사각 이미지(글씨 없음). WebP 를 못 만드는 브라우저는 JPEG, 500KB 를 넘으면 품질을 낮춘다
-  async makeThumbnail() {
+  async makeThumbnail(view) {
     await new Promise(r => requestAnimationFrame(() => r()));
-    const canvas = composeThumbnail(this.engine, this.world, GALLERY.imageSize);
+    const canvas = composeThumbnail(this.engine, this.world, GALLERY.imageSize, view);
     const encode = (type, q) => new Promise(r => canvas.toBlob(r, type, q));
     let type = 'image/webp', blob = null;
     for (const q of [0.9, 0.8, 0.65, 0.5]) {
@@ -189,6 +209,7 @@ class Game {
     s.update && s.update(dt, ctx);
     this.world.update(dt, t, d);
     this.guide.update(dt, s, ctx);
+    if (this.angleMode) this.updateAnglePreview(performance.now());
     if (!s.intro) {
       ui.setHint(typeof s.title === 'function' ? s.title(ctx) : (s.title || ''), s.hint(ctx)); ui.setMeters(s.meters(ctx));
       ui.setNav({ nextLabel: s.nextLabel, nextEnabled: !!s.canNext(ctx), prevVisible: this.state.stageIndex > 1 && !isSealed(d), resetVisible: !s.result && !s.noReset });

@@ -34,7 +34,8 @@ export function composeResultImage(engine, world, info) {
   return c;
 }
 // 전시장 카드용: 글씨 없이 케이크만 크게 (저장 이미지와 별도 생성)
-export function composeThumbnail(engine, world, size = 720) { return renderStudio(engine, world, { width: size, height: size, fill: 0.96 }); }
+// view: 사용자가 고른 { az, pitch } (없으면 기본 시점)
+export function composeThumbnail(engine, world, size = 720, view = {}) { return renderStudio(engine, world, { width: size, height: size, fill: 0.96, ...view }); }
 
 export const canvasToBlob = c => new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('toBlob'))), 'image/png'));
 

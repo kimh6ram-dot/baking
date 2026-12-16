@@ -20,7 +20,7 @@ export class Engine {
     this.frameFns = []; this.clock = new THREE.Clock(); this.time = 0;
     // 확대/축소 + 궤도(오빗) 회전: 카메라는 항상 반죽(look 지점)을 바라보므로 빵이 화면 밖으로 벗어나지 않는다
     this.zoom = 1; this.zoomT = 1; this.zoomEnabled = false; this.orbitAz = 0; this.orbitAzT = 0; this.orbitPitch = 0; this.orbitPitchT = 0;
-    this.free = false; this.direct = false;      // direct: 손으로 돌리는 중에는 카메라가 둘레를 그대로 따라간다(직선 보간 없음)
+    this.free = false; this.direct = false; this.fullPitch = false;      // fullPitch: 전시 각도 선택 중 옆면~바로 위까지 허용. direct: 손으로 돌리는 중에는 카메라가 둘레를 그대로 따라간다(직선 보간 없음)
     canvas.addEventListener('wheel', e => { if (!this.zoomEnabled) return; e.preventDefault(); this.zoomBy(Math.exp(-e.deltaY * 0.0012)); }, { passive: false });
     canvas.addEventListener('webglcontextlost', e => e.preventDefault());   // 인앱 브라우저에서 컨텍스트 손실 시 복구 허용
     this.ray = new THREE.Raycaster();
@@ -45,8 +45,11 @@ export class Engine {
   orbitBy(dAz, dPitchDeg) {
     this.orbitAzT += dAz;
     if (this.free) { this.direct = true; const b = this.view.pitch; this.orbitPitchT = clampN(this.orbitPitchT + dPitchDeg, FREE.pitchMin - b, FREE.pitchMax - b); }
+    else if (this.fullPitch) this.orbitPitchT = clampN(this.orbitPitchT + dPitchDeg, FREE.pitchMin - this.view.pitch, FREE.pitchMax - this.view.pitch);
     else this.orbitPitchT = clampN(this.orbitPitchT + dPitchDeg, -30, 28);
   }
+  // 지금 보고 있는 시점(목표값)의 방위각(rad)·내려다보는 각(도): 전시 이미지가 이 시점 그대로 찍힌다
+  viewAngle() { return { az: (this.view.az || 0) + this.orbitAzT, pitch: clampN(this.view.pitch + this.orbitPitchT, FREE.pitchMin, FREE.pitchMax) }; }
   resetOrbit() {   // 초기 카메라 위치로 복귀 (회전은 가까운 방향으로)
     const TAU = Math.PI * 2; this.orbitAz = ((this.orbitAz % TAU) + TAU * 1.5) % TAU - Math.PI; this.orbitAzT = 0; this.orbitPitchT = 0; this.zoomT = 1;
   }
@@ -54,7 +57,7 @@ export class Engine {
   computeTarget(aspect = this.camera.aspect) {
     const v = this.view, cam = this.camera;
     const vf = THREE.MathUtils.degToRad(cam.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * aspect);
-    const pitch = THREE.MathUtils.degToRad(clampN(v.pitch + this.orbitPitch, 18, this.free ? FREE.pitchMax : 84));
+    const pitch = THREE.MathUtils.degToRad(clampN(v.pitch + this.orbitPitch, 18, this.free || this.fullPitch ? FREE.pitchMax : 84));
     const wide = aspect > 1.15, fW = v.fitW, fitH = (v.fitH ?? v.fitW * Math.sin(this.free ? THREE.MathUtils.degToRad(v.pitch) : pitch) + (wide ? 0.7 : 1.2)) / this.freeFrac();      // 가로 화면: 세로 여유만 줄여 대상이 더 크게 (찌그러짐 없이 거리·aspect 로 대응)
     let dist = Math.max(fW / 2 / Math.tan(hf / 2), fitH / 2 / Math.tan(vf / 2)) * 1.08 / this.zoom;
     if (this.free) dist = Math.max(dist, FREE.minDist);      // 회전 중 거리는 일정(상하 각도에 따라 확대되지 않음)

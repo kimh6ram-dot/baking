@@ -16,7 +16,7 @@ export class UI {
     const H = window.innerHeight, vis = el => el && el.offsetParent !== null; let top = 0, bottom = 0;
     if (vis(this.el.top)) { const c = document.getElementById('hud-mid'); top = Math.max(c.getBoundingClientRect().bottom, 0) + 12; }
     if (vis(this.el.bottom)) { const r = ['panel', 'nav-left', 'nav-right'].map(id => document.getElementById(id)).filter(e => e && e.offsetParent !== null && e.children.length).map(e => e.getBoundingClientRect().top); if (r.length) bottom = H - Math.min(...r) + 12; }
-    if (vis(this.el.resultBox)) bottom = Math.max(bottom, H - this.el.resultBox.getBoundingClientRect().top + 6);
+    for (const box of [this.el.resultBox, document.getElementById('angle')]) if (vis(box)) bottom = Math.max(bottom, H - box.getBoundingClientRect().top + 6);
     return { top, bottom };
   }
   setIf(key, el, prop, val) { if (this.cache[key] !== val) { this.cache[key] = val; el[prop] = val; } }

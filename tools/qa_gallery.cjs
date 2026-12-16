@@ -25,7 +25,7 @@ const fate = p => p.evaluate(() => __game.state.dough.fate);
   await p.click('#btn-eat'); const q2 = await p.evaluate(() => [document.getElementById('confirm-title').textContent, document.getElementById('confirm-text').textContent]);
   c.ok(q2[0] === '케이크를 잘라 먹을까요?' && q2[1] === '잘라 먹는 케이크는 전시할 수 없어요.', '먹기 확인창 문구'); await p.click('#confirm-no');
   // 연타: 확인 한 번 + 등록 중 추가 호출
-  await p.click('#btn-exhibit'); await p.click('#confirm-yes');
+  await p.click('#btn-exhibit'); await p.click('#confirm-yes'); await p.click('#angle-yes');
   await p.evaluate(() => { __game.exhibit(); __game.exhibit(); __game.askEat(); });
   c.ok(await p.evaluate(() => document.getElementById('confirm-modal').classList.contains('hidden') && document.getElementById('btn-eat').disabled), '등록 중에는 먹기·중복 전시 불가');
   await p.waitForFunction(() => __game.state.dough.fate === 'exhibited', null, { timeout: 60000 });
@@ -59,7 +59,7 @@ const fate = p => p.evaluate(() => __game.state.dough.fate);
   c.ok(!a.errs.length, '페이지 오류 없음 ' + a.errs.join('|')); await p.context().close();
   // 실패 흐름
   a = await toResult(b, 'fail'); p = a.p;
-  await p.fill('#res-name', '실패 케이크'); await p.click('#btn-exhibit'); await p.click('#confirm-yes');
+  await p.fill('#res-name', '실패 케이크'); await p.click('#btn-exhibit'); await p.click('#confirm-yes'); await p.click('#angle-yes');
   await p.waitForFunction(() => !document.getElementById('res-error').hidden, null, { timeout: 60000 });
   const f = await p.evaluate(() => ({ fate: __game.state.dough.fate, err: document.getElementById('res-error').textContent, btn: document.getElementById('btn-exhibit').textContent, done: document.getElementById('res-done').hidden, eat: !document.getElementById('btn-eat').disabled }));
   c.ok(f.fate === 'completed' && f.done && f.btn === '다시 전시하기' && f.eat && f.err, '실패: 성공 안내 없이 오류+재시도, 먹기 가능 ' + JSON.stringify(f)); await L.shot(p, 'gal_8_fail');
