@@ -58,10 +58,20 @@ export class GalleryScreen {
 
   // 가로 칸 수(3 또는 5). 고른 값은 이 브라우저에 기억한다
   setCols(n) {
+    const anchor = this.anchor();      // 열 수를 바꿔도 보고 있던 작품이 화면에 남도록
     this.stall.dataset.cols = n;
     for (const b of this.colTabs.children) { const on = Number(b.dataset.cols) === n; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     try { localStorage.setItem(COLS_KEY, n); } catch (_) { /* 저장소 없음 */ }
-    this.fillSlots();
+    this.fillSlots(); this.restoreAnchor(anchor);
+  }
+  anchor() {
+    const sr = this.scroll.getBoundingClientRect(); if (this.scroll.scrollTop < 4) return null;
+    for (const cd of this.grid.querySelectorAll('.gal-card')) { const r = cd.getBoundingClientRect(); if (r.bottom > sr.top + 4) return { id: cd.dataset.id, top: r.top - sr.top }; }
+    return null;
+  }
+  restoreAnchor(a) {
+    if (!a) return; const cd = [...this.grid.querySelectorAll('.gal-card')].find(x => x.dataset.id === a.id); if (!cd) return;
+    this.scroll.scrollTop += cd.getBoundingClientRect().top - this.scroll.getBoundingClientRect().top - a.top;
   }
   // 매대 그림(처음 열 때 한 번)
   dress() {
@@ -124,8 +134,10 @@ export class GalleryScreen {
     const open = button('gal-open', null, () => this.openDetail(item));
     const img = el('img'); img.src = item.image; img.alt = item.name; img.loading = 'lazy'; img.decoding = 'async';
     const niche = el('span', 'gal-niche'); niche.append(img);
-    open.append(niche, el('span', 'gal-plank'), el('span', 'gal-name', item.name));
-    card.append(open, this.likeButton(item));
+    open.setAttribute('aria-label', item.name); open.append(niche, el('span', 'gal-plank'));
+    const tag = el('div', 'gal-tag'), name = el('div', 'gal-name', item.name); name.addEventListener('click', () => this.openDetail(item));      // 이름표: 테두리는 tag 에서 한 번만, 제목·좋아요는 같은 폭
+    tag.append(name, this.likeButton(item));
+    card.append(open, tag);
     return card;
   }
 

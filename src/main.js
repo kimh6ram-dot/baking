@@ -191,7 +191,10 @@ class Game {
     finally { this.imgBusy = false; }
   }
   async onSave() { const f = await this.makeImage(); if (f) this.openImageModal(f); }
-  async onShare() { this.ui.toast((await copyLink(shareText(this.getName(), this.state.dough.galleryId))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
+  async onShare() {
+    const d = this.state.dough;      // 전시하지 않은 케이크는 열어 볼 수 있는 주소가 없다 → 먼저 전시하도록 안내(전시 후 공유하면 그 케이크가 열린다)
+    if (!d.galleryId && d.fate === 'completed' && this.stage.result) { this.closeImageModal(); this.confirm('먼저 전시해야 공유할 수 있어요', '전시장에 올리면 친구도 내 케이크를 볼 수 있어요. 전시한 케이크는 잘라서 먹을 수 없어요.', '전시하기', () => this.startAngle()); return; }
+    this.ui.toast((await copyLink(shareText(this.getName(), this.state.dough.galleryId))) ? '링크를 복사했어요' : '링크를 복사하지 못했어요'); }
   // 저장 미리보기: 다운로드 링크 + (인앱 브라우저/iOS 대비) 이미지 길게 눌러 저장
   openImageModal(f) {
     const $ = id => document.getElementById(id); this.closeImageModal(); this.imgFile = f;
