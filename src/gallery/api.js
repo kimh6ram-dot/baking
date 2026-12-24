@@ -22,7 +22,7 @@ async function request(url, init, timeout = 20000) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout);
   try {
     const res = await fetch(url, { ...init, signal: ctl.signal });
-    return { status: res.status, body: await res.json().catch(() => null) };
+    return { status: res.status, range: res.headers.get('content-range'), body: await res.json().catch(() => null) };
   } catch (_) { throw err('network'); } finally { clearTimeout(t); }
 }
 
@@ -56,17 +56,22 @@ function createRemote(cfg) {
     return r;
   }
   const row = v => v && UUID.test(v.id) && /^[A-Za-z0-9-]+\.(webp|jpg)$/.test(v.image_path) ? { id: v.id, name: String(v.cake_name), flavor: v.flavor, shape: v.shape, image: image + v.image_path, likes: Math.max(0, v.likes_count | 0), createdAt: Date.parse(v.created_at) } : null;
-  const rows = async query => {
-    const r = await request(`${base}/rest/v1/${cfg.table}?select=${COLUMNS}&${query}`, { headers: { apikey: cfg.key, Accept: 'application/json' } }, 12000);
+  // count=true 면 공개 상태 전체 개수를 count 쿼리(Prefer: count=exact → Content-Range)로 함께 받는다. 데이터는 이 페이지 분량만 내려받는다.
+  const fetchRows = async (query, count) => {
+    const r = await request(`${base}/rest/v1/${cfg.table}?select=${COLUMNS}&${query}`, { headers: { apikey: cfg.key, Accept: 'application/json', ...(count ? { Prefer: 'count=exact' } : {}) } }, 12000);
     if (r.status === 404) throw err('closed');                       // 테이블이 아직 없음(마이그레이션 전)
-    if (r.status !== 200 || !Array.isArray(r.body)) throw err('server');
-    return r.body;
+    const m = /\/(\d+)$/.exec(r.range || ''), total = m ? Number(m[1]) : null;
+    if (r.status === 416 && total != null) return { rows: [], total };   // 마지막 페이지를 넘어선 요청
+    if ((r.status !== 200 && r.status !== 206) || !Array.isArray(r.body)) throw err('server');
+    return { rows: r.body, total };
   };
+  const rows = async query => (await fetchRows(query, false)).rows;
   return {
     mode: 'remote',
     async list(sort = 'new', page = 0) {
-      const n = cfg.pageSize, got = await rows(`order=${SORTS[sort] || SORTS.new}&limit=${n + 1}&offset=${page * n}`);
-      return { items: got.slice(0, n).map(row).filter(Boolean), more: got.length > n };
+      const n = cfg.pageSize, got = await fetchRows(`order=${SORTS[sort] || SORTS.new}&limit=${n}&offset=${page * n}`, true);
+      if (got.total == null) throw err('server');
+      return { items: got.rows.map(row).filter(Boolean), total: got.total, pageSize: n };
     },
     async get(id) { if (!UUID.test(id)) return null; const got = await rows(`id=eq.${id}&limit=1`); return got.length ? row(got[0]) : null; },
     async submit({ creationId, name, flavor, shape, imageBase64 }) {
@@ -96,9 +101,9 @@ function createTest(fail) {
   return {
     mode: fail ? 'fail' : 'test',
     cakes,
-    list(sort = 'new') {
-      const items = cakes.map(copy).sort((a, b) => (sort === 'popular' && b.likes - a.likes) || b.createdAt - a.createdAt);
-      return wait({ items, more: false });
+    list(sort = 'new', page = 0) {
+      const n = GALLERY.pageSize, all = cakes.map(copy).sort((a, b) => (sort === 'popular' && b.likes - a.likes) || b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1));
+      return wait({ items: all.slice(page * n, page * n + n), total: all.length, pageSize: n });
     },
     get(id) { const c = cakes.find(v => v.id === id); return wait(c ? copy(c) : null); },
     submit({ creationId, name, flavor, shape, imageBase64, imageType = 'image/webp' }) {

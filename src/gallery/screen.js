@@ -1,6 +1,7 @@
 // 케이크 전시장 화면: 목록(최신순/인기순) → 상세(좋아요·공유). 데이터는 api.js 만 사용한다.
 // 사용자가 입력한 문자열(케이크 이름)은 항상 textContent / 속성으로만 넣는다(HTML 로 해석하지 않음).
 import { galleryApi, SORTS } from './api.js';
+import { GALLERY } from './config.js';
 import { shelfArt } from './shelfArt.js';
 import { shareText, copyLink } from '../share/link.js';
 
@@ -15,13 +16,20 @@ function gridIcon(cols, size) {
   let rects = ''; for (let y = 0; y < 2; y++) for (let x = 0; x < cols; x++) rects += `<rect x="${x * step}" y="${y * step}" width="${size}" height="${size}"/>`;
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">${rects}</svg>`;
 }
+// 페이지 번호 표시: 7칸 이하로 줄이고 나머지는 … 로 접는다(0부터 센 번호)
+function pageList(cur, last) {
+  if (last < 7) return Array.from({ length: last + 1 }, (_, i) => i);
+  if (cur <= 3) return [0, 1, 2, 3, 4, '…', last];
+  if (cur >= last - 3) return [0, '…', last - 4, last - 3, last - 2, last - 1, last];
+  return [0, '…', cur - 1, cur, cur + 1, '…', last];
+}
 const savedCols = () => { try { return Number(localStorage.getItem(COLS_KEY)) === 5 ? 5 : 3; } catch (_) { return 3; } };
 
 export class GalleryScreen {
   constructor(app, { toast, onClose, onMake }) {
     this.toast = toast; this.onClose = onClose; this.onMake = onMake;
     this.root = el('section', 'gallery hidden'); this.root.id = 'gallery'; app.appendChild(this.root);
-    this.sort = 'new'; this.page = 0; this.items = []; this.liked = new Set(); this.pending = new Set(); this.token = 0; this.detail = null; this.state = 'idle';
+    this.sort = 'new'; this.page = 0; this.total = null; this.items = []; this.liked = new Set(); this.pending = new Set(); this.token = 0; this.detail = null; this.state = 'idle';
 
     const head = el('header', 'gal-head');
     this.back = button('btn sub gal-back', '←', () => (this.detail ? this.closeDetail() : this.close())); this.back.id = 'gal-back'; this.back.setAttribute('aria-label', '뒤로');
@@ -39,9 +47,10 @@ export class GalleryScreen {
     this.scroll = el('div', 'gal-scroll'); this.scroll.tabIndex = 0; this.scroll.setAttribute('aria-label', '전시된 케이크 목록');      // 스크롤바를 숨겨도 키보드로 넘길 수 있게
     this.grid = el('div', 'gal-grid');
     this.status = el('div', 'gal-status');
-    this.more = button('btn sub gal-more', '더 보기', () => this.load(this.page + 1));
+    this.count = el('p', 'gal-count'); this.count.hidden = true;
+    this.pager = el('nav', 'gal-pager'); this.pager.setAttribute('aria-label', '페이지 이동'); this.pager.hidden = true;
     const stall = this.stall = el('div', 'gal-stall'); stall.append(el('div', 'gal-awning'), this.grid, el('div', 'gal-base'));
-    this.scroll.append(this.status, stall, this.more);
+    this.scroll.append(this.count, this.status, stall, this.pager);
 
     this.view = el('div', 'gal-detail hidden');
     this.root.append(head, this.tabs, ...(mode ? [mode] : []), this.scroll, this.view);
@@ -77,37 +86,59 @@ export class GalleryScreen {
   dress() {
     for (const [key, url] of Object.entries(shelfArt())) this.root.style.setProperty('--art-' + key, `url(${url})`);
   }
-  // 마지막 줄의 남는 자리는 빈 받침대로 채우고, 빈 선반은 한 줄만 덧붙인다(더 불러올 작품이 있으면 덧붙이지 않는다)
+  // 마지막 줄의 남는 자리는 빈 받침대로 채우고, 페이지가 가득 차지 않았으면 빈 선반을 한 줄 덧붙인다
   fillSlots() {
     for (const s of this.grid.querySelectorAll('.gal-slot')) s.remove();
     const cols = getComputedStyle(this.grid).gridTemplateColumns.split(' ').length, n = this.items.length;
-    const rows = Math.max(1, Math.ceil(n / cols) + (n && this.more.hidden ? 1 : 0));
+    const rows = Math.max(1, Math.ceil(n / cols) + (n && n < GALLERY.pageSize ? 1 : 0));
     for (let i = n; i < rows * cols; i++) {
       const slot = el('div', (i + Math.floor(i / cols)) % 2 ? 'gal-slot dome' : 'gal-slot'); slot.setAttribute('aria-hidden', 'true');
       slot.append(el('div', 'gal-niche'), el('div', 'gal-plank')); this.grid.append(slot);
     }
   }
 
+  // page: 0부터 센 쪽 번호. 그 쪽에 필요한 작품만 서버에서 받고, 전체 개수는 같은 요청의 count 로 받는다
   async load(page) {
     const token = ++this.token; this.page = page; this.state = 'loading';
     for (const b of this.tabs.querySelectorAll('[data-sort]')) b.classList.toggle('on', b.dataset.sort === this.sort);
-    if (!page) { this.items = []; this.grid.textContent = ''; this.scroll.scrollTop = 0; }
-    this.more.hidden = true; this.showStatus('불러오는 중이에요…'); this.fillSlots();
+    this.items = []; this.grid.textContent = ''; this.scroll.scrollTop = 0;      // 쪽을 옮기면 진열대 맨 위(전체 개수 줄)부터 보여 준다
+    this.showStatus('불러오는 중이에요…'); this.paintPager(); this.fillSlots();
     try {
-      const { items, more } = await galleryApi.list(this.sort, page);
-      if (token !== this.token) return;
-      const fresh = items.filter(v => !this.items.some(o => o.id === v.id));
+      const { items, total } = await galleryApi.list(this.sort, page);
+      if (token !== this.token) return null;
+      this.total = total;
+      const last = Math.max(0, Math.ceil(total / GALLERY.pageSize) - 1);
+      if (page > last) return this.load(last);                  // 그 사이 작품이 줄어 마지막 쪽을 넘어섰다
+      const fresh = items.filter((v, i) => items.findIndex(o => o.id === v.id) === i);
       this.items.push(...fresh); for (const item of fresh) this.grid.append(this.card(item));
-      this.more.hidden = !more; this.fillSlots(); this.state = 'ready';
+      this.fillSlots(); this.paintPager(); this.state = 'ready';
       this.showStatus(this.items.length ? '' : '아직 전시된 케이크가 없어요');
       const mine = await galleryApi.myLikes(fresh.map(v => v.id)).catch(() => []);
-      if (token !== this.token) return;
+      if (token !== this.token) return null;
       for (const id of mine) { this.liked.add(id); this.paintLikes(id); }
     } catch (e) {
-      if (token !== this.token) return;
+      if (token !== this.token) return null;
       this.state = 'error';
       this.showStatus(e && e.message ? e.message : '불러오지 못했어요', e && e.kind === 'closed' ? null : () => this.load(page));
     }
+  }
+  // 전체 개수 줄과 쪽 이동 막대. 숨김 처리된 작품은 서버(RLS)가 이미 빼고 센다
+  paintPager() {
+    const total = this.total, size = GALLERY.pageSize;
+    this.count.hidden = total == null; if (total != null) this.count.textContent = `총 ${total.toLocaleString('ko-KR')}개의 케이크`;
+    const pages = total == null ? 0 : Math.ceil(total / size), cur = this.page;
+    this.pager.hidden = pages < 2; this.pager.textContent = ''; if (pages < 2) return;
+    const go = p => { if (p >= 0 && p < pages && p !== this.page) this.load(p); };
+    const row = el('div', 'gal-pages');
+    const step = (label, aria, p) => { const b = button('gal-pg', label, () => go(p)); b.setAttribute('aria-label', aria); b.disabled = p < 0 || p >= pages; return b; };
+    row.append(step('〈', '이전 페이지', cur - 1));
+    for (const p of pageList(cur, pages - 1)) {
+      if (p === '…') { row.append(el('span', 'gal-pg-gap', '…')); continue; }
+      const b = button('gal-pg', String(p + 1), () => go(p)); b.setAttribute('aria-label', `${p + 1}페이지`);
+      if (p === cur) b.setAttribute('aria-current', 'page'); row.append(b);
+    }
+    row.append(step('〉', '다음 페이지', cur + 1));
+    this.pager.append(row, el('p', 'gal-pageinfo', `${cur + 1} / ${pages} 페이지`));
   }
   showStatus(text, retry) {
     this.status.textContent = ''; this.status.hidden = !text; if (!text) return;

@@ -8,6 +8,6 @@ export const GALLERY = {
   submitFn: 'submit-gallery-cake',
   likeFn: 'toggle-gallery-cake-like',
   sessionKey: 'ccojik_cake_anon_session',
-  pageSize: 24,
+  pageSize: 30,
   imageSize: 960,
 };
